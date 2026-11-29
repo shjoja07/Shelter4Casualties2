@@ -11,16 +11,12 @@ import com.shelter.model.NivelSemaforo;
 import com.shelter.model.Recurso;
 import com.shelter.model.RegistroAsignacion;
 import com.shelter.model.TipoRecurso;
-import com.shelter.persistence.PersistenciaJson;
 import com.shelter.service.AlbergueService;
 import com.shelter.service.AlbergueService.ResultadoDerivacion;
 import com.shelter.service.AlbergueService.ResultadoIngreso;
 import com.shelter.service.AsignacionRecurso;
 import com.shelter.service.FiltroAlbergue;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -451,93 +447,55 @@ public class PruebasShelter {
         });
 
         // ------------------------------------------------------------------
-        System.out.println("\n[Persistencia JSON]");
-        prueba("guardar y cargar conserva TODO (incluida atención médica de General y datos de Menor)", () -> {
-            AlbergueService s = servicioConDosAlbergues();
-            Damnificado herido = new DamnificadoGeneral("30000001", "Herido Gómez", 33, true);
+        System.out.println("\n[Reconstrucción del estado desde MySQL]");
+        prueba("reconstruir el estado como la carga desde MySQL conserva códigos, subtipos y contador", () -> {
+            // Así arma RepositorioMySQL cada albergue: constructor + contador guardado + alojar() con el código guardado
+            Albergue norte = new Albergue("A2", "Refugio Norte", "Los Olivos", "Colegio", 5, 40);
+            norte.restaurarSiguienteNumero(7);
             DamnificadoMenor menor = new DamnificadoMenor("30000002", "Ana Ruiz", 8, false, "30000003", "Luz Ruiz", "madre");
-            DamnificadoVulnerable vul = new DamnificadoVulnerable("30000004", "Mario Díaz", 71, false, "Discapacitado", false, true);
+            menor.asignarId("REFNO-00002");
+            DamnificadoVulnerable vul = new DamnificadoVulnerable("30000004", "Mario Díaz", 71, false, "Diabetes", false, true);
+            vul.asignarId("REFNO-00005");
             vul.setAtendido(true);
-            s.registrarIngreso("A2", herido);
-            s.registrarIngreso("A2", menor);
-            s.registrarIngreso("A2", vul);
-            s.registrarRecurso("A2", agua(75.5));
-            s.registrarRecurso("A2", new Recurso(TipoRecurso.ALIMENTO, "Arroz", "kg", 12, LocalDate.now().plusDays(90)));
-            AsignacionRecurso asig = new AsignacionRecurso(s);
-            asig.asignar(s.buscarPorId("A2").get(), s.buscarPorId("A2").get().getRecursos().get(0), 30);
+            verificar(norte.alojar(menor) && norte.alojar(vul), "ambos se alojan");
+            verificar(menor.getId().equals("REFNO-00002") && vul.getId().equals("REFNO-00005"), "se conservan los códigos guardados");
 
-            Path tmp = Files.createTempFile("shelter", ".json");
-            try {
-                PersistenciaJson.guardar(tmp, s.getAlbergues(), asig.getHistorial());
-                PersistenciaJson.Datos datos = PersistenciaJson.cargar(tmp);
-
-                AlbergueService s2 = new AlbergueService();
-                s2.reemplazarAlbergues(datos.albergues());
-                AsignacionRecurso asig2 = new AsignacionRecurso(s2);
-                asig2.reemplazarHistorial(datos.historial());
-
-                Albergue a2 = s2.buscarPorId("A2").get();
-                verificar(a2.getOcupacionActual() == 3, "3 alojados");
-                verificar(a2.getAreaM2() == 40 && a2.getTipoInfraestructura().equals("Colegio"), "área e infraestructura");
-                Damnificado h = a2.buscarDamnificado("30000001").get();
-                verificar(h instanceof DamnificadoGeneral && h.isAtencionMedica(), "la atención médica del General se conservó");
-                DamnificadoMenor m = (DamnificadoMenor) a2.buscarDamnificado("30000002").get();
-                verificar("Luz Ruiz".equals(m.getNombreTutor()) && "madre".equals(m.getParentesco()), "tutor y parentesco");
-                DamnificadoVulnerable v = (DamnificadoVulnerable) a2.buscarDamnificado("30000004").get();
-                verificar("Discapacitado".equals(v.getCondicion()) && v.isEnfermedadCronica() && v.isAtendido(), "datos del vulnerable");
-                verificar(a2.getRecursos().size() == 2, "2 recursos");
-                verificar(asig2.getHistorial().size() == asig.getHistorial().size() && !asig2.getHistorial().isEmpty(), "historial");
-                verificar(asig2.getHistorial().get(0).getFechaHora().equals(asig.getHistorial().get(0).getFechaHora()), "fecha del historial");
-                verificar(s2.buscarPorId("A2").get().getEstadoSemaforo() == s.buscarPorId("A2").get().getEstadoSemaforo(),
-                        "el semáforo se recalcula igual tras cargar");
-            } finally {
-                Files.deleteIfExists(tmp);
-            }
+            AlbergueService s = new AlbergueService();
+            s.reemplazarAlbergues(List.of(norte));
+            Damnificado nuevo = general(30);
+            s.registrarIngreso("A2", nuevo);
+            verificar(nuevo.getId().equals("REFNO-00007"), "el contador guardado manda: se esperaba REFNO-00007 y fue " + nuevo.getId());
+            verificar(((DamnificadoVulnerable) norte.buscarDamnificadoPorId("REFNO-00005").get()).isAtendido(), "datos del vulnerable");
+            verificar(s.buscarPorId("A2").get().getEstadoSemaforo() != null, "el semáforo se recalcula al cargar");
         });
-        prueba("cargar un archivo dañado lanza IOException y no toca el sistema", () -> {
-            Path tmp = Files.createTempFile("shelter", ".json");
-            try {
-                Files.writeString(tmp, "{ esto no es json");
-                boolean fallo = false;
-                try {
-                    PersistenciaJson.cargar(tmp);
-                } catch (IOException e) {
-                    fallo = true;
-                }
-                verificar(fallo, "debe fallar con IOException");
-            } finally {
-                Files.deleteIfExists(tmp);
-            }
+        prueba("un lote leído de la base no se fusiona con otro igual y debe traer su id", () -> {
+            Albergue a = new Albergue("A1", "Refugio Central", "Lima", 5);
+            Recurso lote1 = agua(10);
+            lote1.setId(1);
+            Recurso lote2 = agua(20);
+            lote2.setId(2);
+            a.incorporarRecursoGuardado(lote1);
+            a.incorporarRecursoGuardado(lote2);
+            verificar(a.getRecursos().size() == 2, "cada fila de la tabla recurso es un lote propio");
+            verificar(a.getCantidadTotal(TipoRecurso.AGUA) == 30, "el stock total suma ambos lotes");
+            esperarExcepcion(() -> a.incorporarRecursoGuardado(agua(5)), "un lote sin id no viene de la base");
         });
-        prueba("un JSON con ocupación que no coincide se rechaza", () -> {
-            Path tmp = Files.createTempFile("shelter", ".json");
+        prueba("Recurso y RegistroAsignacion aceptan su id de la base una sola vez", () -> {
+            Recurso r = agua(10);
+            verificar(r.getId() == 0, "un lote nuevo no tiene id");
+            r.setId(15);
+            verificar(r.getId() == 15, "id asignado");
+            boolean rechazado = false;
             try {
-                Files.writeString(tmp, "{\"version\":2,\"albergues\":[{\"id\":\"A1\",\"nombre\":\"N\",\"distrito\":\"D\","
-                        + "\"capacidadMaxima\":5,\"ocupacionActual\":3,\"estadoSemaforo\":\"VERDE\","
-                        + "\"damnificados\":[],\"recursos\":[]}],\"historial\":[]}");
-                boolean rechazado = false;
-                try {
-                    PersistenciaJson.cargar(tmp);
-                } catch (IOException e) {
-                    rechazado = true;
-                }
-                verificar(rechazado, "ocupación 3 con 0 personas debe rechazarse");
-            } finally {
-                Files.deleteIfExists(tmp);
+                r.setId(16);
+            } catch (IllegalStateException e) {
+                rechazado = true;
             }
-        });
-        prueba("un JSON sin códigos de damnificado asigna códigos al cargar", () -> {
-            Path tmp = Files.createTempFile("shelter", ".json");
-            try {
-                Files.writeString(tmp, "{\"version\":2,\"albergues\":[{\"id\":\"A1\",\"nombre\":\"N\",\"distrito\":\"D\","
-                        + "\"capacidadMaxima\":5,\"ocupacionActual\":1,\"estadoSemaforo\":\"VERDE\","
-                        + "\"damnificados\":[{\"tipo\":\"GENERAL\",\"dni\":\"40000001\",\"nombreCompleto\":\"Pedro\",\"edad\":30}],"
-                        + "\"recursos\":[]}],\"historial\":[]}");
-                PersistenciaJson.Datos d = PersistenciaJson.cargar(tmp);
-                verificar(d.albergues().get(0).getOcupacionActual() == 1, "cargó 1 persona");
-            } finally {
-                Files.deleteIfExists(tmp);
-            }
+            verificar(rechazado, "no se puede cambiar el id de un lote guardado");
+            RegistroAsignacion reg = new RegistroAsignacion("A1", "REFCE-00001", "12345678", "Ana", "Agua", "litros", 15);
+            esperarExcepcion(() -> reg.setId(0), "el id debe ser positivo");
+            reg.setId(3);
+            verificar(reg.getId() == 3, "id de la constancia");
         });
         prueba("reemplazarAlbergues con IDs o DNI repetidos falla sin alterar el estado", () -> {
             AlbergueService s = servicioConDosAlbergues();
@@ -566,7 +524,7 @@ public class PruebasShelter {
             verificar(s.getAlbergues().size() == 1, "no se agregó el segundo albergue");
         });
 
-        prueba("tras guardar y cargar no se reutiliza el código de quien ya salió", () -> {
+        prueba("tras recargar desde la base no se reutiliza el código de quien ya salió", () -> {
             AlbergueService s = new AlbergueService();
             s.registrarAlbergue(new Albergue("S1", "San Miguel", "Lima", 10));
             for (int i = 0; i < 3; i++) {
@@ -577,17 +535,18 @@ public class PruebasShelter {
             verificar(ultimo.equals("SANMI-00003"), "el tercero es SANMI-00003");
             s.registrarSalida("S1", ultimo);
 
-            Path tmp = Files.createTempFile("shelter", ".json");
-            try {
-                PersistenciaJson.guardar(tmp, s.getAlbergues(), List.of());
-                AlbergueService s2 = new AlbergueService();
-                s2.reemplazarAlbergues(PersistenciaJson.cargar(tmp).albergues());
-                Damnificado nuevo = general(40);
-                s2.registrarIngreso("S1", nuevo);
-                verificar(nuevo.getId().equals("SANMI-00004"), "se esperaba SANMI-00004 y fue " + nuevo.getId());
-            } finally {
-                Files.deleteIfExists(tmp);
+            // Recarga simulada como la hace RepositorioMySQL: el contador sale de la columna
+            // siguiente_numero_damnificado y cada persona trae su código guardado
+            Albergue recargado = new Albergue("S1", "San Miguel", "Lima", 10);
+            recargado.restaurarSiguienteNumero(a.getSiguienteNumeroDamnificado());
+            for (Damnificado d : a.getDamnificados()) {
+                recargado.alojar(d);
             }
+            AlbergueService s2 = new AlbergueService();
+            s2.reemplazarAlbergues(List.of(recargado));
+            Damnificado nuevo = general(40);
+            s2.registrarIngreso("S1", nuevo);
+            verificar(nuevo.getId().equals("SANMI-00004"), "se esperaba SANMI-00004 y fue " + nuevo.getId());
         });
 
         prueba("un recurso con cantidad NaN, nombre o unidad vacíos se rechaza", () -> {

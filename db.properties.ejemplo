@@ -1,0 +1,19 @@
+# =====================================================================
+#  Configuración de la conexión a MySQL de Shelter 4 Casualties
+#
+#  1. Copia este archivo con el nombre  db.properties  (en la misma carpeta).
+#  2. Escribe tu usuario y contraseña de MySQL.
+#
+#  db.properties NO se sube a GitHub (está en .gitignore): cada integrante
+#  del equipo tiene su propia contraseña. Si db.properties no existe, el
+#  programa usa: localhost:3306, usuario root y contraseña vacía.
+# =====================================================================
+
+# Dirección de la base de datos (servidor:puerto/nombre_de_la_base)
+db.url=jdbc:mysql://localhost:3306/shelter4casualties
+
+# Usuario de MySQL (el que usas en MySQL Workbench)
+db.usuario=root
+
+# Contraseña de ese usuario (déjala vacía si no tiene)
+db.clave=

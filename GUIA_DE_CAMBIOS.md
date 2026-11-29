@@ -232,3 +232,14 @@ condiciones de carrera ni bloqueos, y el timer se detiene cuando el componente d
 
 ### Pruebas
 `PruebasShelter`: 46 exitosas (4 nuevas para estas correcciones).
+
+## Migración de JSON a MySQL (nov. 2026)
+
+- La persistencia pasó de un archivo JSON a **MySQL 8** con JDBC puro, patrón DAO y procedimientos almacenados.
+- Nuevo: `database.sql` (tablas normalizadas, llaves, CHECK, 9 procedimientos y datos de prueba),
+  paquete `persistence` (`Conexion`, 4 DAO, `RepositorioMySQL`, `PersistenciaException`), `db.properties.ejemplo`
+  y el driver en `lib/`.
+- `ShelterController` guarda cada cambio al instante; si MySQL falla, recarga desde la base y muestra el error.
+- Se eliminaron `Json`, `PersistenciaJson` y `datos_shelter.json` (sus datos pasaron al script como datos de prueba).
+- La GUI y la consola muestran un mensaje claro si MySQL está apagado, en lugar de cerrarse.
+- Detalle completo en `GUIA_PROYECTO.md`.

@@ -1,6 +1,7 @@
 package com.shelter.ui;
 
 import com.shelter.controller.ShelterController;
+import com.shelter.persistence.PersistenciaException;
 import com.shelter.ui.componentes.Formularios;
 import com.shelter.ui.componentes.Iconos;
 import com.shelter.ui.tema.Tema;
@@ -33,7 +34,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.IOException;
+import javax.swing.JOptionPane;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -117,13 +118,60 @@ public class VentanaPrincipal extends JFrame {
 
             @Override
             public void windowOpened(WindowEvent e) {
-                String aviso = controller.iniciar();
-                if (aviso != null) {
-                    Formularios.aviso(VentanaPrincipal.this, aviso);
-                }
+                conectarConBaseDeDatos();
             }
         });
         seleccionar(0);
+    }
+
+    /**
+     * Lee los datos desde MySQL al abrir la ventana. Si la base no responde (MySQL apagado, contraseña
+     * incorrecta, script no ejecutado...) explica el problema y permite reintentar o salir, en lugar
+     * de cerrar el programa con un error.
+     */
+    private void conectarConBaseDeDatos() {
+        while (true) {
+            try {
+                setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR));
+                controller.recargar();
+                return;
+            } catch (PersistenciaException ex) {
+                Object[] opciones = {"Reintentar", "Salir"};
+                int eleccion = JOptionPane.showOptionDialog(this,
+                        ex.getMessage() + "\n\nConexión configurada: " + controller.descripcionBaseDeDatos()
+                                + "\nRevisa la guía de instalación (GUIA_PROYECTO.md).",
+                        "No se pudo conectar con la base de datos", JOptionPane.DEFAULT_OPTION,
+                        JOptionPane.ERROR_MESSAGE, null, opciones, opciones[0]);
+                if (eleccion != 0) {
+                    dispose();
+                    System.exit(1);
+                }
+            } finally {
+                setCursor(java.awt.Cursor.getDefaultCursor());
+            }
+        }
+    }
+
+    /**
+     * Cualquier error de base de datos que ocurra durante una operación (por ejemplo, MySQL se apagó
+     * a mitad del trabajo) se muestra en un JOptionPane; la ventana sigue funcionando. Los demás
+     * errores inesperados también se informan en lugar de pasar desapercibidos.
+     */
+    private static void instalarManejadorDeErrores() {
+        Thread.setDefaultUncaughtExceptionHandler((hilo, error) -> SwingUtilities.invokeLater(() -> {
+            Throwable causa = error;
+            while (!(causa instanceof PersistenciaException) && causa.getCause() != null) {
+                causa = causa.getCause();
+            }
+            if (causa instanceof PersistenciaException) {
+                JOptionPane.showMessageDialog(null, causa.getMessage(), "Error de base de datos",
+                        JOptionPane.ERROR_MESSAGE);
+            } else {
+                error.printStackTrace();
+                JOptionPane.showMessageDialog(null, "Ocurrió un error inesperado: " + error,
+                        "Error", JOptionPane.ERROR_MESSAGE);
+            }
+        }));
     }
 
     /** Ctrl+1…4 abre cada sección desde cualquier lugar de la ventana. */
@@ -152,19 +200,8 @@ public class VentanaPrincipal extends JFrame {
         historial.refrescar();
     }
 
-    /**
-     * Guarda al cerrar. CORRECCIÓN: antes un error al guardar se ignoraba en silencio y se perdían
-     * los cambios; ahora se informa y el usuario decide si cierra igual.
-     */
+    /** Cerrar ya no necesita guardar: cada cambio se guardó en MySQL en el momento en que se hizo. */
     private void cerrar() {
-        try {
-            controller.guardar(ShelterController.RUTA_DATOS);
-        } catch (IOException ex) {
-            if (!Formularios.confirmar(this, "No se pudo guardar",
-                    "No se pudieron guardar los datos (" + ex.getMessage() + ").\n¿Cerrar de todas formas y perder los cambios?")) {
-                return;
-            }
-        }
         dispose();
         System.exit(0);
     }
@@ -367,6 +404,7 @@ public class VentanaPrincipal extends JFrame {
 
     /** Punto de entrada de la interfaz gráfica. */
     public static void main(String[] args) {
+        instalarManejadorDeErrores();
         SwingUtilities.invokeLater(() -> {
             Tema.instalar();
             new VentanaPrincipal().setVisible(true);

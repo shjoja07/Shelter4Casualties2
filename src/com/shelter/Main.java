@@ -11,16 +11,13 @@ import com.shelter.model.NivelSemaforo;
 import com.shelter.model.Recurso;
 import com.shelter.model.RegistroAsignacion;
 import com.shelter.model.TipoRecurso;
-import com.shelter.persistence.PersistenciaJson;
+import com.shelter.persistence.AlbergueDAO.ReporteAlbergue;
+import com.shelter.persistence.PersistenciaException;
 import com.shelter.service.AlbergueService;
 import com.shelter.service.AlbergueService.ResultadoDerivacion;
 import com.shelter.service.AlbergueService.ResultadoIngreso;
-import com.shelter.service.AsignacionRecurso;
 import com.shelter.service.FiltroAlbergue;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
@@ -35,16 +32,16 @@ import java.util.Scanner;
  *  - Toda la lectura pasa por métodos auxiliares que validan y repiten la pregunta (antes
  *    nextInt()/nextBoolean() directos tumbaban el programa con una letra).
  *  - Opciones de filtrar (RF-07), derivar y salida (RF-08),
- *    validar Sphere (RF-06), actualizar inventario (RF-03) y persistencia JSON.
- *  - Al iniciar se carga el archivo JSON si existe; al salir, se guarda.
+ *    validar Sphere (RF-06), actualizar inventario (RF-03) y reportes de la base de datos.
+ *  - Los datos viven en MySQL: al iniciar se leen de la base y cada operación se guarda al
+ *    instante a través de ShelterController (no hay nada que "guardar al salir").
  */
 public class Main{
-    /** Archivo donde se guarda y de donde se carga el estado del sistema. */
-    private static final Path RUTA_DATOS = Path.of("datos_shelter.json");
-
     private static final Scanner scanner = new Scanner(System.in);
-    private static final AlbergueService albergueService = new AlbergueService();
-    private static final AsignacionRecurso asignacionService = new AsignacionRecurso(albergueService);
+    /** Toda modificación pasa por el controlador, que la guarda en MySQL. */
+    private static final ShelterController controller = new ShelterController();
+    /** Solo para CONSULTAS (paneles, filtros, alertas). */
+    private static final AlbergueService albergueService = controller.consultas();
 
     /**
      * Sin argumentos abre la interfaz gráfica (Centro de Comando).
@@ -55,7 +52,9 @@ public class Main{
             com.shelter.ui.VentanaPrincipal.main(args);
             return;
         }
-        iniciarDatos();
+        if (!conectar()) {
+            return;
+        }
 
         boolean salir = false;
         try {
@@ -66,42 +65,50 @@ public class Main{
                 System.out.println("1. Modulo de Albergues y Red");
                 System.out.println("2. Modulo de Damnificados");
                 System.out.println("3. Modulo de Recursos y Normas Sphere");
-                System.out.println("4. Guardar / Cargar Datos (JSON)");
+                System.out.println("4. Base de datos MySQL (recargar y reportes)");
                 System.out.println("0. Salir del Sistema");
 
                 int opcion = leerEntero("Seleccione un modulo: ");
 
-                switch (opcion) {
-                    case 1 -> menuAlbergues();
-                    case 2 -> menuDamnificados();
-                    case 3 -> menuRecursos();
-                    case 4 -> menuPersistencia();
-                    case 0 -> {
-                        salir = true;
-                        System.out.println("Guardando y cerrando el sistema...");
+                try {
+                    switch (opcion) {
+                        case 1 -> menuAlbergues();
+                        case 2 -> menuDamnificados();
+                        case 3 -> menuRecursos();
+                        case 4 -> menuBaseDeDatos();
+                        case 0 -> {
+                            salir = true;
+                            System.out.println("Cerrando el sistema. Los datos ya estan guardados en MySQL.");
+                        }
+                        default -> System.out.println("Opcion no valida.");
                     }
-                    default -> System.out.println("Opcion no valida.");
+                } catch (PersistenciaException e) {
+                    // MySQL fallo en medio de una operacion: se informa y el menu sigue funcionando
+                    System.out.println("\n[ERROR DE BASE DE DATOS] " + e.getMessage());
                 }
             }
         } catch (NoSuchElementException e) {
-            // La entrada se terminó (ej. se cerró la consola): se sale ordenadamente y se guarda.
-            System.out.println("\nEntrada finalizada. Guardando y cerrando el sistema...");
+            // La entrada se terminó (ej. se cerró la consola): se sale ordenadamente.
+            System.out.println("\nEntrada finalizada. Cerrando el sistema.");
         }
-        guardarEn(RUTA_DATOS);
     }
 
     // =========================================================
-    // INICIO: cargar datos guardados o crear albergues de prueba
+    // INICIO: leer los datos desde MySQL
     // =========================================================
-    private static void iniciarDatos() {
-        if (Files.exists(RUTA_DATOS)) {
-            if (cargarDesde(RUTA_DATOS)) {
-                return;
-            }
-            System.out.println("No se pudo usar el archivo guardado; se inicia con datos de prueba.");
+    /** Carga el estado desde MySQL. Si la base no responde, explica qué hacer y devuelve false. */
+    private static boolean conectar() {
+        try {
+            controller.recargar();
+            System.out.println("Conectado a " + controller.descripcionBaseDeDatos() + ": "
+                    + albergueService.getAlbergues().size() + " albergue(s), "
+                    + controller.historial().size() + " entrega(s) en el historial.");
+            return true;
+        } catch (PersistenciaException e) {
+            System.out.println("\n[ERROR DE BASE DE DATOS] " + e.getMessage());
+            System.out.println("Revisa la seccion de instalacion de GUIA_PROYECTO.md y vuelve a intentarlo.");
+            return false;
         }
-        // Albergues de prueba iniciales: los mismos que usa la interfaz gráfica
-        ShelterController.crearDatosDePrueba(albergueService);
     }
 
     // =========================================================
@@ -163,7 +170,10 @@ public class Main{
 
         try {
             Albergue nuevo = new Albergue(id, nombreAlbergue, distrito, tipo, capacidad, area);
-            albergueService.registrarAlbergue(nuevo);
+            if (!controller.registrarAlbergue(nuevo)) {
+                System.out.println("Ya existe un albergue con ese ID. No se registro.");
+                return;
+            }
             System.out.println("Albergue registrado: " + nuevo.getNombre());
             // Si la capacidad declarada no cabe en el área según Sphere, se avisa de inmediato
             for (Alerta alerta : albergueService.validarMinimosSphere(nuevo)) {
@@ -302,7 +312,7 @@ public class Main{
         }
 
         // Invoca el registro en la capa de servicio y reacciona según el resultado
-        ResultadoIngreso resultado = albergueService.registrarIngreso(idAlbergue, nuevoDamnificado);
+        ResultadoIngreso resultado = controller.registrarIngreso(idAlbergue, nuevoDamnificado);
         switch (resultado) {
             case INGRESADO -> imprimirIngreso(nuevoDamnificado, idAlbergue);
             case IDENTIDAD_DUPLICADA -> System.out.println("El DNI o nombre ya esta registrado en la red.");
@@ -326,7 +336,7 @@ public class Main{
                 return;
             }
             String idDestino = leerTextoNoVacio("ID del albergue destino: ");
-            ResultadoIngreso r = albergueService.registrarIngreso(idDestino, damnificado);
+            ResultadoIngreso r = controller.registrarIngreso(idDestino, damnificado);
             if (r == ResultadoIngreso.INGRESADO) {
                 imprimirIngreso(damnificado, idDestino);
                 return;
@@ -357,7 +367,7 @@ public class Main{
         alternativas.forEach(a -> System.out.println("  " + a));
         String destino = leerTextoNoVacio("ID del albergue destino: ");
 
-        ResultadoDerivacion r = albergueService.derivarDamnificado(origen, destino, idDamnificado);
+        ResultadoDerivacion r = controller.derivar(origen, destino, idDamnificado);
         switch (r) {
             case DERIVADO -> System.out.println("Damnificado derivado con exito a "
                     + albergueService.buscarPorId(destino).map(Albergue::getNombre).orElse(destino) + ".");
@@ -375,7 +385,7 @@ public class Main{
         String idDamnificado = leerIdDamnificado("Código del damnificado (ej. SANMI-00001): ");
         if (albergueService.buscarPorId(idAlbergue).isEmpty()) {
             System.out.println("Albergue no encontrado.");
-        } else if (albergueService.registrarSalida(idAlbergue, idDamnificado)) {
+        } else if (controller.registrarSalida(idAlbergue, idDamnificado)) {
             System.out.println("Salida registrada. El cupo fue liberado.");
         } else {
             System.out.println("Ese ID no esta alojado en el albergue indicado.");
@@ -403,7 +413,7 @@ public class Main{
                 case 3 -> validarSphere();
                 case 4 -> {
                     System.out.println("\n--- HISTORIAL GENERAL DE ENTREGAS ---");
-                    List<RegistroAsignacion> hist = asignacionService.getHistorial();
+                    List<RegistroAsignacion> hist = controller.historial();
                     if (hist.isEmpty()) {
                         System.out.println("Aun no se han registrado entregas.");
                     } else {
@@ -447,7 +457,7 @@ public class Main{
 
         try {
             Recurso nuevoRecurso = new Recurso(tipoSeleccionado, nombre, unidad, cantidad, fechaVencimiento);
-            if (albergueService.registrarRecurso(idAlb, nuevoRecurso)) {
+            if (controller.registrarRecurso(idAlb, nuevoRecurso)) {
                 System.out.println("Recurso '" + nombre + "' (" + cantidad + " " + unidad + ") registrado en el albergue " + idAlb
                         + ". Si ya existia un lote igual, se sumo la cantidad.");
             }
@@ -477,11 +487,11 @@ public class Main{
 
         double cantRepartir = leerDecimalPositivo("Cantidad total maxima a distribuir (Stock actual: "
                 + recursoElegido.getCantidadDisponible() + " " + recursoElegido.getUnidad() + "): ");
-        double sugerida = asignacionService.cantidadSugeridaPorPersona(recursoElegido);
+        double sugerida = controller.cantidadSugerida(recursoElegido);
         double porPersona = leerDecimalPositivoConDefecto("Cantidad por persona [Enter = " + sugerida + "]: ", sugerida);
 
         try {
-            List<RegistroAsignacion> entregas = asignacionService.asignar(albergue, recursoElegido, cantRepartir, porPersona);
+            List<RegistroAsignacion> entregas = controller.repartir(albergue, recursoElegido, cantRepartir, porPersona);
             System.out.println("\n Se realizaron " + entregas.size() + " entregas por orden de prioridad:");
             entregas.forEach(e -> System.out.println("  -> " + e));
             if (recursoElegido.getTipo() == TipoRecurso.MEDICINA && entregas.isEmpty()) {
@@ -540,30 +550,44 @@ public class Main{
                 System.out.println("Formato de fecha invalido. Se conserva la fecha actual.");
             }
         }
-        if (albergueService.actualizarRecurso(albergue.getId(), recurso, nuevaCantidad, nuevaFecha)) {
+        if (controller.actualizarRecurso(albergue.getId(), recurso, nuevaCantidad, nuevaFecha)) {
             System.out.println("Inventario actualizado: " + recurso);
         }
     }
 
     // =========================================================
-    // SUBMENÚ 4: PERSISTENCIA
+    // SUBMENÚ 4: BASE DE DATOS MYSQL
     // =========================================================
-    private static void menuPersistencia() {
+    private static void menuBaseDeDatos() {
         boolean volver = false;
         while (!volver) {
-            System.out.println("\n--- PERSISTENCIA DE DATOS (JSON) ---");
-            System.out.println("1. Guardar estado actual en JSON");
-            System.out.println("2. Cargar datos desde JSON");
+            System.out.println("\n--- BASE DE DATOS MYSQL ---");
+            System.out.println("Conexion: " + controller.descripcionBaseDeDatos());
+            System.out.println("1. Recargar todos los datos desde MySQL");
+            System.out.println("2. Reporte de un albergue (procedimiento almacenado con parametros OUT)");
+            System.out.println("3. Stock vigente de un recurso (procedimiento almacenado con parametro OUT)");
             System.out.println("0. Volver");
             int op = leerEntero("Seleccione una opcion: ");
             switch (op) {
-                case 1 -> guardarEn(pedirRuta());
+                case 1 -> {
+                    controller.recargar();
+                    System.out.println("Datos recargados: " + albergueService.getAlbergues().size() + " albergue(s), "
+                            + controller.historial().size() + " entrega(s).");
+                }
                 case 2 -> {
-                    Path ruta = pedirRuta();
-                    if (!Files.exists(ruta)) {
-                        System.out.println("No existe el archivo: " + ruta);
-                    } else if (leerSiNo("Esto REEMPLAZA los datos actuales del sistema. ¿Continuar? (s/n): ")) {
-                        cargarDesde(ruta);
+                    Albergue a = pedirAlbergueExistente("ID del albergue: ");
+                    if (a != null) {
+                        ReporteAlbergue r = controller.reporteAlbergue(a.getId());
+                        System.out.printf("%s: %d de %d personas alojadas, %d entrega(s), %.2f unidades entregadas en total.%n",
+                                a.getNombre(), r.ocupados(), r.capacidad(), r.entregas(), r.totalEntregado());
+                    }
+                }
+                case 3 -> {
+                    Albergue a = pedirAlbergueExistente("ID del albergue: ");
+                    if (a != null) {
+                        TipoRecurso tipo = leerTipoRecurso();
+                        System.out.printf("Stock vigente de %s en %s: %.2f%n", tipo, a.getNombre(),
+                                controller.stockVigente(a.getId(), tipo));
                     }
                 }
                 case 0 -> volver = true;
@@ -572,33 +596,12 @@ public class Main{
         }
     }
 
-    private static Path pedirRuta() {
-        String texto = leerTexto("Ruta del archivo [Enter = " + RUTA_DATOS + "]: ");
-        return texto.isEmpty() ? RUTA_DATOS : Path.of(texto);
-    }
-
-    private static void guardarEn(Path ruta) {
-        try {
-            PersistenciaJson.guardar(ruta, albergueService.getAlbergues(), asignacionService.getHistorial());
-            System.out.println("Datos guardados en " + ruta.toAbsolutePath());
-        } catch (IOException e) {
-            System.out.println("No se pudo guardar: " + e.getMessage());
+    private static TipoRecurso leerTipoRecurso() {
+        TipoRecurso[] tipos = TipoRecurso.values();
+        for (int i = 0; i < tipos.length; i++) {
+            System.out.println((i + 1) + ". " + tipos[i]);
         }
-    }
-
-    /** Carga un JSON. Si el archivo es invalido NO se modifica nada del sistema. Devuelve true si cargo. */
-    private static boolean cargarDesde(Path ruta) {
-        try {
-            PersistenciaJson.Datos datos = PersistenciaJson.cargar(ruta);
-            albergueService.reemplazarAlbergues(datos.albergues());
-            asignacionService.reemplazarHistorial(datos.historial());
-            System.out.println("Datos cargados desde " + ruta.toAbsolutePath() + ": "
-                    + datos.albergues().size() + " albergue(s), " + datos.historial().size() + " entrega(s) en el historial.");
-            return true;
-        } catch (IOException | IllegalArgumentException e) {
-            System.out.println("No se pudo cargar: " + e.getMessage());
-            return false;
-        }
+        return tipos[leerEnteroEnRango("Tipo de recurso: ", 1, tipos.length) - 1];
     }
 
     // =========================================================

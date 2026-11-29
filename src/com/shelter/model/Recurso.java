@@ -10,6 +10,8 @@ import java.time.LocalDate;
  * tarde, al comparar lotes. Tipo, nombre y unidad ahora son inmutables.
  */
 public class Recurso implements Distribuible {
+    /** Llave en la tabla recurso de MySQL (0 = el lote todavía no se guardó). */
+    private int id;
     private final TipoRecurso tipo;
     private final String nombre;
     private final String unidad;
@@ -65,6 +67,20 @@ public class Recurso implements Distribuible {
     @Override
     public boolean estaVencido(LocalDate fechaReferencia) {
         return fechaVencimiento != null && fechaReferencia.isAfter(fechaVencimiento);
+    }
+
+    /** Llave en la base de datos (0 = todavía no se guardó). */
+    public int getId() { return id; }
+
+    /** La base de datos asigna el id al insertar el lote; solo puede hacerse una vez. */
+    public void setId(int id) {
+        if (this.id != 0) {
+            throw new IllegalStateException("El lote ya tiene id " + this.id + ".");
+        }
+        if (id <= 0) {
+            throw new IllegalArgumentException("El id del lote debe ser positivo.");
+        }
+        this.id = id;
     }
 
     // Getters

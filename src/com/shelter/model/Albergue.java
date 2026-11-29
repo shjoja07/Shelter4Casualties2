@@ -95,7 +95,7 @@ public class Albergue {
     /**
      * Aloja a un damnificado y le asigna un código propio de este refugio.
      *
-     * CORRECCIÓN: si la persona ya trae un código de este refugio (caso de la carga desde JSON) se
+     * CORRECCIÓN: si la persona ya trae un código de este refugio (caso de la carga desde MySQL) se
      * conserva, pero el contador avanza por encima de ese número. Antes el contador volvía a 1 al
      * reiniciar el programa y podía reutilizar el código de alguien que ya salió, mezclando su
      * historial de entregas con el de la persona nueva. Un código repetido se regenera.
@@ -192,7 +192,7 @@ public class Albergue {
         }
     }
 
-    /** Siguiente número que se usará para un código nuevo (se guarda en el JSON). */
+    /** Siguiente número que se usará para un código nuevo (se guarda en la columna siguiente_numero_damnificado de MySQL). */
     public int getSiguienteNumeroDamnificado() {
         return siguienteNumeroDamnificado;
     }
@@ -232,6 +232,17 @@ public class Albergue {
         }
         recursos.add(nuevo);
         return nuevo;
+    }
+
+    /**
+     * Incorpora un lote leído de la base de datos TAL CUAL, sin fusionarlo con otro lote igual
+     * (cada fila de la tabla recurso conserva su propio id). Solo lo usa la carga desde MySQL.
+     */
+    public void incorporarRecursoGuardado(Recurso guardado) {
+        if (guardado == null || guardado.getId() <= 0) {
+            throw new IllegalArgumentException("Solo se incorporan lotes que ya tienen id en la base de datos.");
+        }
+        recursos.add(guardado);
     }
 
     /** Lista de solo lectura del inventario. */
