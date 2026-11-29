@@ -458,16 +458,16 @@ public class AlbergueService {
     }
 
     // =========================================================
-    // PERSISTENCIA (usado por PersistenciaJson desde Main / Swing)
+    // ESTADO COMPLETO (lo usa ShelterController al cargar desde MySQL)
     // =========================================================
 
-    /** Lista de albergues de solo lectura (sirve para la tabla de Swing y para guardar en JSON). */
+    /** Lista de albergues de solo lectura (para las tablas de la interfaz y los reportes). */
     public List<Albergue> getAlbergues() {
         return Collections.unmodifiableList(albergues);
     }
 
     /**
-     * Reemplaza todos los albergues por los cargados desde JSON. ANTES de reemplazar valida que no
+     * Reemplaza todos los albergues por los cargados desde MySQL. ANTES de reemplazar valida que no
      * haya IDs de albergue repetidos ni el mismo DNI en dos lugares; si algo falla lanza
      * IllegalArgumentException y NO modifica el estado actual.
      */

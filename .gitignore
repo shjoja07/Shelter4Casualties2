@@ -1,0 +1,14 @@
+# Credenciales locales de MySQL (cada integrante tiene las suyas; ver db.properties.ejemplo)
+db.properties
+
+# Clases compiladas
+out/
+bin/
+build/
+*.class
+
+# Configuración local de herramientas
+.claude/settings.local.json
+.vscode/
+.idea/
+nbproject/private/

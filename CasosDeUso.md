@@ -18,7 +18,7 @@ flowchart LR
         RF05(["RF-05 Consultar panel semáforo de la red"])
         RF08(["RF-08 Registrar salida o reubicación<br/>(regenera código al trasladar)"])
         UC_Historial(["Ver historial de asignaciones"])
-        UC_Persistencia(["Guardar / cargar datos (JSON)"])
+        UC_Persistencia(["Persistir datos en MySQL y ver reportes"])
 
         UC_CalcularPrioridad(["Calcular prioridad<br/>de asignación"])
         RF09(["RF-09 Consultar disponibilidad<br/>de otros albergues"])

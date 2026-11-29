@@ -4,10 +4,14 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Constancia de una entrega de recurso a un damnificado. Es inmutable: una constancia
- * no se modifica después de emitida.
+ * Constancia de una entrega de recurso a un damnificado. Sus datos son inmutables: una
+ * constancia no se modifica después de emitida.
+ *
+ * El id es la llave de la fila en la tabla registro_asignacion de MySQL: vale 0 mientras la
+ * constancia no se guardó y la base de datos lo asigna una única vez al insertarla.
  */
 public class RegistroAsignacion {
+    private long id;
     private final String idAlbergue;
     private final String idDamnificado;
     private final String dni;
@@ -33,6 +37,20 @@ public class RegistroAsignacion {
         this.unidad = unidad;
         this.cantidad = cantidad;
         this.fechaHora = fechaHora;
+    }
+
+    /** Llave en la base de datos (0 = todavía no se guardó). */
+    public long getId() { return id; }
+
+    /** La base de datos asigna el id al insertar la constancia; solo puede hacerse una vez. */
+    public void setId(long id) {
+        if (this.id != 0) {
+            throw new IllegalStateException("La constancia ya tiene id " + this.id + ".");
+        }
+        if (id <= 0) {
+            throw new IllegalArgumentException("El id de la constancia debe ser positivo.");
+        }
+        this.id = id;
     }
 
     // Getters

@@ -6,17 +6,34 @@ classDiagram
 
     class Main {
         +main(args: String[])
-        -iniciarDatos()
+        -conectar(): boolean
         -menuAlbergues()
         -menuDamnificados()
         -menuRecursos()
-        -menuPersistencia()
+        -menuBaseDeDatos()
         -leerTexto(String): String
         -leerEntero(String): int
         -leerDecimal(String): double
         -leerSiNo(String): boolean
         -leerDni(String): String
         -leerFechaOpcional(String): LocalDate
+    }
+
+    class ShelterController {
+        -albergueService: AlbergueService
+        -asignacion: AsignacionRecurso
+        -repositorio: RepositorioMySQL
+        +recargar(): void
+        +registrarAlbergue(Albergue): boolean
+        +registrarIngreso(String, Damnificado): ResultadoIngreso
+        +derivar(String, String, String): ResultadoDerivacion
+        +registrarSalida(String, String): boolean
+        +registrarRecurso(String, Recurso): boolean
+        +repartir(Albergue, Recurso, double, double): List~RegistroAsignacion~
+        +deshacerUltimoReparto(): double
+        +reporteAlbergue(String): ReporteAlbergue
+        +stockVigente(String, TipoRecurso): double
+        -persistir(Runnable): void
     }
 
     class SphereConstantes {
@@ -94,6 +111,7 @@ classDiagram
     }
 
     class RegistroAsignacion {
+        -id: long
         -idAlbergue: String
         -idDamnificado: String
         -dni: String
@@ -129,6 +147,7 @@ classDiagram
     }
 
     class Recurso {
+        -id: int
         -tipo: TipoRecurso
         -nombre: String
         -unidad: String
@@ -236,30 +255,60 @@ classDiagram
         +determinarNivelPrioridad(): String
     }
 
-    class PersistenciaJson {
+    class Conexion {
         <<utility>>
-        +VERSION: int
-        +guardar(Path, List~Albergue~, List~RegistroAsignacion~): void
-        +cargar(Path): Datos
+        +DRIVER: String
+        +URL_POR_DEFECTO: String
+        +obtener(): Connection
+        +traducir(SQLException, String): PersistenciaException
     }
 
-    class Datos {
-        <<record>>
-        +albergues: List~Albergue~
-        +historial: List~RegistroAsignacion~
+    class RepositorioMySQL {
+        +cargarTodo(): Estado
+        +albergues(): AlbergueDAO
+        +damnificados(): DamnificadoDAO
+        +recursos(): RecursoDAO
+        +registros(): RegistroAsignacionDAO
     }
 
-    class Json {
-        <<utility>>
-        +escribir(Object): String
-        +leer(String): Object
+    class AlbergueDAO {
+        +listar(): List~Albergue~
+        +insertar(Albergue): void
+        +reporte(String): ReporteAlbergue
+    }
+
+    class DamnificadoDAO {
+        +listar(): List~DamnificadoAlojado~
+        +insertar(Damnificado, String, int): void
+        +trasladar(String, String, String, int): void
+        +eliminar(String): void
+        +actualizarVerificacion(String, boolean, boolean): void
+    }
+
+    class RecursoDAO {
+        +listar(): List~RecursoEnAlbergue~
+        +insertar(String, Recurso): void
+        +actualizar(Recurso): void
+        +eliminar(int): void
+        +stockVigente(String, TipoRecurso): double
+    }
+
+    class RegistroAsignacionDAO {
+        +listar(): List~RegistroAsignacion~
+        +registrarReparto(Recurso, List~RegistroAsignacion~): void
+        +deshacerReparto(Recurso, List~RegistroAsignacion~): void
+    }
+
+    class PersistenciaException {
+        <<exception>>
     }
 
     %% Relaciones
 
-    Main ..> AsignacionRecurso : usa
-    Main ..> AlbergueService : usa
-    Main ..> PersistenciaJson : guarda y carga
+    Main ..> ShelterController : modifica y consulta
+    ShelterController --> AlbergueService : reglas de negocio
+    ShelterController --> AsignacionRecurso : reparto
+    ShelterController --> RepositorioMySQL : guarda cada cambio
 
     SphereConstantes <.. AlbergueService : valores minimos
     SphereConstantes <.. AsignacionRecurso : agua por persona
@@ -287,13 +336,19 @@ classDiagram
     Damnificado --> CategoriaEdad
     Damnificado ..> NivelPrioridad : decide
 
-    PersistenciaJson ..> Json : usa
-    PersistenciaJson ..> Datos : devuelve
-    PersistenciaJson ..> Albergue : convierte
+    RepositorioMySQL *-- AlbergueDAO
+    RepositorioMySQL *-- DamnificadoDAO
+    RepositorioMySQL *-- RecursoDAO
+    RepositorioMySQL *-- RegistroAsignacionDAO
+    AlbergueDAO ..> Conexion : obtiene conexiones
+    DamnificadoDAO ..> Conexion : obtiene conexiones
+    RecursoDAO ..> Conexion : obtiene conexiones
+    RegistroAsignacionDAO ..> Conexion : obtiene conexiones
+    Conexion ..> PersistenciaException : traduce SQLException
 
     %% Informacion complementaria del modelo
 
-    note for Main "Menu principal: 1 Albergues, 2 Damnificados, 3 Recursos y Sphere, 4 Persistencia, 0 Salir. Solo presentacion: la logica vive en los servicios."
+    note for Main "Menu principal: 1 Albergues, 2 Damnificados, 3 Recursos y Sphere, 4 Base de datos MySQL, 0 Salir. Solo presentacion: modifica a traves de ShelterController."
 
     note for SphereConstantes "19 constantes static final de los minimos Sphere 2018. El sistema evalua hoy agua (L/persona/dia) y espacio vital (m2/persona); las demas quedan como referencia."
 
@@ -305,5 +360,7 @@ classDiagram
 
     note for Damnificado "La prioridad se decide por polimorfismo (getNivelPrioridad). Menor sin tutor sube a ALTA. Vulnerable nunca es BAJA."
 
-    note for PersistenciaJson "Formato version 2. Los códigos de damnificado se persisten como texto y pertenecen al refugio que los generó."
+    note for RepositorioMySQL "Persistencia en MySQL con JDBC puro y patron DAO. PreparedStatement para el CRUD, CallableStatement para los procedimientos almacenados, try-with-resources en todo."
+
+    note for ShelterController "Cada cambio se valida en memoria y se guarda al instante en MySQL. Si MySQL falla, recarga desde la base y lanza PersistenciaException."
 ```

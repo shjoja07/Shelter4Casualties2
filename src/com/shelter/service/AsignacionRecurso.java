@@ -21,7 +21,7 @@ import java.util.Map;
  *
  * Cada entrega es min(cantidad por persona, cantidad restante, stock), asi que no falla ni deja stock negativo.
  *  - El orden es (1) nivel de prioridad, (2) quien lleva más tiempo sin recibir ese recurso.
- *    Las fechas se obtienen del historial guardado en JSON.
+ *    Las fechas se obtienen del historial guardado en MySQL.
  *  - La MEDICINA solo se reparte a quien la necesita.
  *  - Para el AGUA la cantidad sugerida por persona es el mínimo Sphere (15 L/persona/día).
  *  - Se valida que el recurso pertenezca al albergue, no esté vencido y que las cantidades sean válidas.
@@ -160,10 +160,16 @@ public class AsignacionRecurso {
 
     // ----- Deshacer el último reparto -----
 
-    private record RepartoDeshacible(Albergue albergue, Recurso recurso, List<RegistroAsignacion> registros) {
+    /** El último reparto de la sesión: albergue, lote y constancias que generó. */
+    public record RepartoDeshacible(Albergue albergue, Recurso recurso, List<RegistroAsignacion> registros) {
     }
 
     private RepartoDeshacible ultimoReparto;
+
+    /** Último reparto que todavía se puede deshacer (la capa de persistencia lo necesita para revertirlo). */
+    public java.util.Optional<RepartoDeshacible> getUltimoRepartoDeshacible() {
+        return puedeDeshacerUltimoReparto() ? java.util.Optional.of(ultimoReparto) : java.util.Optional.empty();
+    }
 
     /** ¿Hay un reparto de esta sesión que todavía se pueda deshacer? */
     public boolean puedeDeshacerUltimoReparto() {
@@ -204,7 +210,7 @@ public class AsignacionRecurso {
         return Collections.unmodifiableList(historial);
     }
 
-    // Persistencia: reemplaza el historial por el cargado desde JSON
+    // Persistencia: reemplaza el historial por el cargado desde MySQL
     public void reemplazarHistorial(List<RegistroAsignacion> nuevo) {
         historial.clear();
         historial.addAll(nuevo);

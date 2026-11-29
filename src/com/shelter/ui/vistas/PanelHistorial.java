@@ -2,28 +2,25 @@ package com.shelter.ui.vistas;
 
 import com.shelter.controller.ShelterController;
 import com.shelter.model.RegistroAsignacion;
-import com.shelter.persistence.PersistenciaJson;
+import com.shelter.model.TipoRecurso;
+import com.shelter.persistence.AlbergueDAO;
 import com.shelter.ui.componentes.BotonModerno;
+import com.shelter.ui.componentes.Formatos;
 import com.shelter.ui.componentes.Formularios;
 import com.shelter.ui.componentes.Iconos;
 import com.shelter.ui.componentes.Renderizadores;
 import com.shelter.ui.componentes.Tarjeta;
 import com.shelter.ui.tema.Tema;
 
-import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.AbstractTableModel;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.FlowLayout;
-import java.io.IOException;
-import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -31,7 +28,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Historial de entregas (constancias con marca de tiempo, RNF-06) y persistencia en JSON.
+ * Historial de entregas (constancias con marca de tiempo, RNF-06) y estado de la base de datos MySQL:
+ * conexión actual, recarga y reporte por albergue calculado con procedimientos almacenados.
  */
 public class PanelHistorial extends JPanel {
 
@@ -42,7 +40,7 @@ public class PanelHistorial extends JPanel {
     private final ModeloHistorial modelo = new ModeloHistorial();
     private final JTextField txtBuscar = Formularios.campo("");
     private final JLabel lblTotal = Formularios.etiqueta(" ");
-    private final JLabel lblArchivo = Formularios.etiqueta("Archivo: " + ShelterController.RUTA_DATOS.toAbsolutePath());
+    private final JLabel lblConexion = Formularios.etiqueta(" ");
 
     public PanelHistorial(ShelterController controller) {
         super(new BorderLayout(0, 14));
@@ -75,65 +73,63 @@ public class PanelHistorial extends JPanel {
         tarjetaTabla.accionesTitulo(buscar);
         tarjetaTabla.contenido(Tema.scroll(tabla));
 
-        BotonModerno btnGuardar = new BotonModerno("Guardar", BotonModerno.Estilo.PRIMARIO);
-        btnGuardar.setIcon(Iconos.de(Iconos.Figura.GUARDAR, 16, Tema.TINTA_ACCION));
-        btnGuardar.addActionListener(e -> guardar(ShelterController.RUTA_DATOS));
-        BotonModerno btnExportar = new BotonModerno("Exportar como…", BotonModerno.Estilo.SECUNDARIO);
-        btnExportar.addActionListener(e -> {
-            JFileChooser fc = selectorJson();
-            if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
-                Path ruta = fc.getSelectedFile().toPath();
-                if (!ruta.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".json")) {
-                    ruta = ruta.resolveSibling(ruta.getFileName() + ".json");
-                }
-                guardar(ruta);
-            }
+        // Base de datos: ya no hay "guardar" ni "cargar archivo": cada cambio se guarda al instante en MySQL
+        lblConexion.setText("<html>Conectado a <b>" + Renderizadores.escapar(controller.descripcionBaseDeDatos())
+                + "</b>. Cada cambio se guarda al instante.</html>");
+        BotonModerno btnRecargar = new BotonModerno("Recargar desde MySQL", BotonModerno.Estilo.SECUNDARIO);
+        btnRecargar.setIcon(Iconos.de(Iconos.Figura.ABRIR, 16, Tema.TEXTO));
+        btnRecargar.setToolTipText("Vuelve a leer todas las tablas (útil si otra persona modificó la base)");
+        btnRecargar.addActionListener(e -> {
+            controller.recargar();
+            Formularios.info(this, "Datos recargados", controller.getAlbergues().size() + " albergue(s) y "
+                    + controller.historial().size() + " entrega(s) leídos de MySQL.");
         });
-        BotonModerno btnCargar = new BotonModerno("Cargar archivo…", BotonModerno.Estilo.SECUNDARIO);
-        btnCargar.setIcon(Iconos.de(Iconos.Figura.ABRIR, 16, Tema.ACENTO));
-        btnCargar.addActionListener(e -> {
-            JFileChooser fc = selectorJson();
-            if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-                cargar(fc.getSelectedFile().toPath());
-            }
-        });
+        BotonModerno btnReporte = new BotonModerno("Reporte por albergue", BotonModerno.Estilo.PRIMARIO);
+        btnReporte.setIcon(Iconos.de(Iconos.Figura.TABLERO, 16, Tema.TINTA_ACCION));
+        btnReporte.setToolTipText("Calculado por los procedimientos almacenados sp_reporte_albergue y sp_stock_vigente");
+        btnReporte.addActionListener(e -> mostrarReporte());
 
         JPanel botones = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         botones.setOpaque(false);
-        botones.add(btnGuardar);
-        botones.add(btnExportar);
-        botones.add(btnCargar);
-        botones.add(lblArchivo);
+        botones.add(btnReporte);
+        botones.add(btnRecargar);
+        botones.add(lblConexion);
 
         add(tarjetaTabla, BorderLayout.CENTER);
-        add(new Tarjeta("Persistencia JSON (al cerrar se guarda automáticamente)").contenido(botones), BorderLayout.SOUTH);
+        add(new Tarjeta("Base de datos MySQL").contenido(botones), BorderLayout.SOUTH);
     }
 
-    private static JFileChooser selectorJson() {
-        JFileChooser fc = new JFileChooser(Path.of("").toAbsolutePath().toFile());
-        fc.setFileFilter(new FileNameExtensionFilter("Datos JSON (*.json)", "json"));
-        return fc;
-    }
-
-    private void guardar(Path ruta) {
-        try {
-            controller.guardar(ruta);
-            lblArchivo.setText("Guardado en: " + ruta.toAbsolutePath());
-            Formularios.info(this, "Datos guardados", "Estado guardado en:\n" + ruta.toAbsolutePath());
-        } catch (IOException ex) {
-            Formularios.error(this, "No se pudo guardar: " + ex.getMessage());
+    /**
+     * Reporte por albergue calculado DENTRO de MySQL: personas, entregas y total entregado salen de
+     * sp_reporte_albergue y el agua vigente de sp_stock_vigente (procedimientos con parámetros OUT).
+     */
+    private void mostrarReporte() {
+        String[] columnas = {"Albergue", "Personas", "Capacidad", "Entregas", "Total entregado", "Agua vigente"};
+        List<Object[]> filas = new ArrayList<>();
+        for (com.shelter.model.Albergue a : controller.getAlbergues()) {
+            AlbergueDAO.ReporteAlbergue r = controller.reporteAlbergue(a.getId());
+            double agua = controller.stockVigente(a.getId(), TipoRecurso.AGUA);
+            filas.add(new Object[]{a.getId() + " · " + a.getNombre(), r.ocupados(), r.capacidad(), r.entregas(),
+                    Formatos.numero(r.totalEntregado()), Formatos.cantidad(agua, "litros")});
         }
-    }
+        JTable tabla = new JTable(new javax.swing.table.DefaultTableModel(filas.toArray(new Object[0][]), columnas) {
+            private static final long serialVersionUID = 1L;
 
-    private void cargar(Path ruta) {
-        try {
-            PersistenciaJson.Datos datos = controller.cargar(ruta);
-            lblArchivo.setText("Cargado desde: " + ruta.toAbsolutePath());
-            Formularios.info(this, "Datos cargados", datos.albergues().size() + " albergue(s) y "
-                    + datos.historial().size() + " entrega(s) en el historial.");
-        } catch (IOException | IllegalArgumentException ex) {
-            Formularios.error(this, "Archivo inválido; los datos actuales no se modificaron.\n" + ex.getMessage());
-        }
+            @Override
+            public boolean isCellEditable(int fila, int columna) {
+                return false;
+            }
+        });
+        Tema.estilizar(tabla);
+        tabla.setDefaultRenderer(Object.class, new Renderizadores.Texto());
+        javax.swing.JScrollPane sp = Tema.scroll(tabla);
+        sp.setPreferredSize(new java.awt.Dimension(760, Math.min(420, 60 + filas.size() * 40)));
+        JPanel contenido = new JPanel(new BorderLayout(0, 10));
+        contenido.add(Formularios.nota("Datos calculados por MySQL con los procedimientos almacenados "
+                + "sp_reporte_albergue y sp_stock_vigente (parámetros OUT)."), BorderLayout.NORTH);
+        contenido.add(sp, BorderLayout.CENTER);
+        javax.swing.JOptionPane.showMessageDialog(this, contenido, "Reporte por albergue",
+                javax.swing.JOptionPane.PLAIN_MESSAGE);
     }
 
     public void refrescar() {
