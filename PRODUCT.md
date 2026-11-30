@@ -1,53 +1,79 @@
-# Product
+# Ficha del producto
 
-<!-- impeccable:product-schema 1 -->
+## Identidad y propósito
 
-## Platform
+**Shelter 4 Casualties** es una aplicación de escritorio en español para apoyar al personal encargado de
+albergues temporales durante emergencias. Permite controlar la red de albergues, las personas alojadas y los
+lotes de recursos; prioriza la atención de personas vulnerables y muestra alertas operativas y de referencia
+humanitaria.
 
-desktop (Java 17 + Swing, sin librerías externas). No es web, iOS ni Android.
+Es un proyecto académico final de Algoritmos II, de Ingeniería de Software de la Universidad Nacional Mayor
+de San Marcos. No es un servicio público ni sustituye la evaluación de profesionales humanitarios.
 
-## Users
-Encargado de albergue: personal que trabaja dentro de un albergue temporal durante una emergencia en el Perú.
-Registra ingresos y salidas de damnificados, deriva personas a otros albergues cuando no hay cupo, registra
-lotes de recursos y reparte recursos escasos según prioridad. Trabaja bajo presión y necesita saber de un
-vistazo si su albergue incumple algún mínimo humanitario.
+## Usuario y tareas
 
-## Product Purpose
-Centralizar la gestión de albergues temporales: ocupación, registro de damnificados e inventario de recursos
-críticos, priorizando a las poblaciones vulnerables y alertando con un semáforo (verde, amarillo, rojo) cuando un
-albergue incumple los mínimos del Manual Sphere 2018. El éxito, ahora mismo, es una entrega final convincente del
-curso Algoritmos II (UNMSM, 4.º ciclo de Ingeniería de Software), evaluada por docentes y presentada en clase.
+El usuario previsto es el encargado de un albergue. Desde una interfaz gráfica Swing —y una alternativa de
+consola— puede:
 
-## Positioning
-Semáforo calculado con los mínimos Sphere reales (agua en L/persona/día, espacio vital en m²/persona, recursos
-críticos y lotes vencidos) y reparto de recursos priorizado por vulnerabilidad y por el tiempo desde la última entrega.
+- registrar albergues, ingresos, derivaciones y salidas;
+- consultar ocupación, cupos, ubicación y prioridad;
+- registrar y actualizar inventario por lote, unidad y fecha de vencimiento;
+- planificar y confirmar entregas a damnificados, consultar el historial y deshacer la última ronda;
+- ver el estado de cada albergue, aplicar filtros y recibir avisos de recursos faltantes o rondas vencidas;
+- consultar reportes de ocupación, entregas y stock vigente.
 
-## Operating Context
-- Proyecto de curso: lo evalúan docentes y se presenta en clase; se trabaja en grupo con GitHub (ramas y Pull Requests).
-- Se ejecuta desde VS Code o NetBeans (`com.shelter.Main`); los datos viven en `datos_shelter.json`.
-- Requerimientos con códigos RF-01 a RF-09 y RNF (ver CasosDeUso.md y Clases.md).
+## Reglas del producto
 
-## Capabilities and Constraints
-- Albergues (RF-01), ingreso de damnificados con prioridad (RF-02), inventario (RF-03), reparto priorizado (RF-04),
-  panel semáforo (RF-05), validación Sphere (RF-06), filtros (RF-07), derivación y salida (RF-08), consulta de la red (RF-09).
-- Prioridades: CRÍTICA, ALTA, MEDIA, BAJA. Tipos de damnificado: General, Menor, Vulnerable.
-  Tipos de recurso: AGUA, ALIMENTO, MEDICINA (críticos), ABRIGO, HIGIENE.
-- Códigos de damnificado por refugio (p. ej. SANMI-00001). El DNI y el nombre son datos secundarios.
-- Restricción técnica: Java 17, Swing/Java2D puro, sin dependencias externas. También existe una interfaz de consola.
-- RNF-01: el semáforo debe mostrar color y texto (no depender solo del color).
+- La ocupación se deriva de las personas registradas; no se mantiene como un contador independiente.
+- Cada persona recibe un código propio del albergue. DNI y nombre se validan para evitar duplicados.
+- La prioridad se calcula como CRÍTICA, ALTA, MEDIA o BAJA. La medicina solo se ofrece a personas que el modelo
+  identifica como necesitadas.
+- Todo albergue comienza con los cinco tipos de recurso registrados en cero. Los lotes vencidos no cuentan
+  como stock vigente.
+- El semáforo refleja la condición más grave de ocupación, agua, espacio vital y recursos críticos sin stock
+  vigente; los lotes vencidos añaden una advertencia. Su etiqueta textual acompaña al color.
+- El reparto descuenta stock en el momento de la entrega y conserva una constancia. Cada constancia registra
+  una cantidad y días de cobertura; al vencer, la persona vuelve a quedar elegible para una nueva ronda.
+- El tablero avisa cuando una ronda vence y estima si el stock vigente alcanza para una ración sugerida de un
+  día. El sistema no distribuye ni descuenta recursos automáticamente con el paso del tiempo: el usuario
+  confirma las rondas y registra las reposiciones.
+- Para agua, el indicador muestra litros disponibles por ocupante y días estimados al mínimo de
+  15 L/persona/día.
 
-## Brand Commitments
-Nombre: "Shelter 4 Casualties". Idioma de la interfaz: español (Perú).
+## Plataforma y dependencias
 
-## Evidence on Hand
-- Datos de ejemplo en `datos_shelter.json`. Mínimos Sphere en `MinimosSphere.md` y `config/SphereConstantes.java`.
-- No hay usuarios reales, instituciones aliadas ni testimonios: no se deben inventar.
+- Java 17 o posterior (JDK).
+- Interfaz Java Swing/Java2D, incluida en el JDK.
+- MySQL Server 8.0.16 o posterior y MySQL Connector/J 9.1.0, incluido en `lib/`.
+- MySQL Workbench es la herramienta recomendada para preparar la base de datos.
+- No usa framework web ni sistema de construcción Maven/Gradle. Se compila con `javac`.
 
-## Product Principles
-1. El estado del albergue se entiende en segundos: lo urgente primero.
-2. Las reglas humanitarias (Sphere, prioridad) son la fuente de verdad; la interfaz nunca las contradice.
-3. Evitar errores de captura bajo presión: elegir de listas antes que escribir códigos a mano.
-4. Ser una entrega académica sólida y honesta: no se muestran datos ni capacidades inventados.
+## Persistencia y datos
 
-## Accessibility & Inclusion
-RNF-01: el color nunca es la única señal; cada estado del semáforo va acompañado de su etiqueta en texto.
+MySQL es la fuente de verdad. El arranque carga albergues, personas, lotes e historial; cada operación se
+persiste al confirmarse, y los cambios de inventario y sus constancias se escriben en transacción. Las
+credenciales locales van en `db.properties`, archivo ignorado por Git; `db.properties.ejemplo` es la plantilla.
+
+`database.sql` crea/recrea el esquema y datos ficticios de demostración; es destructivo con las tablas.
+`database_migracion.sql` actualiza una base existente conservando sus existencias y datos. No se deben ejecutar
+ambos como una misma ruta de instalación.
+
+## Límites conocidos
+
+- El sistema requiere conectividad al servidor MySQL para iniciar y guardar cambios.
+- Las alertas de reposición son avisos dentro de la aplicación; no envía notificaciones externas ni órdenes
+  de compra.
+- La cobertura es una estimación registrada por entrega. El consumo físico real no se mide con sensores ni se
+  liquida automáticamente por día.
+- Solo se calculan los mínimos Sphere cuyos datos captura la aplicación (agua y espacio vital, además de
+  ocupación, recursos críticos y vencimientos). Otros indicadores del manual quedan documentados como
+  referencia y requieren datos que el sistema no solicita.
+- No incluye autenticación, permisos por rol ni sincronización fuera de la base MySQL configurada.
+
+## Documentación relacionada
+
+- `README.md`: requisitos e inicio rápido.
+- `GUIA_PROYECTO.md`: arquitectura, modelo, reglas, instalación, operación, pruebas y solución de problemas.
+- `CasosDeUso.md` y `Clases.md`: diagramas de casos de uso y clases.
+- `MinimosSphere.md`: valores y alcance de los indicadores humanitarios.
+- `GUIA_DE_CAMBIOS.md`: decisiones de diseño y evolución vistas desde el estado final.

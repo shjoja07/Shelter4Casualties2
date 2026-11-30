@@ -29,7 +29,10 @@ classDiagram
         +derivar(String, String, String): ResultadoDerivacion
         +registrarSalida(String, String): boolean
         +registrarRecurso(String, Recurso): boolean
-        +repartir(Albergue, Recurso, double, double): List~RegistroAsignacion~
+        +repartir(Albergue, Recurso, double, double, int): List~RegistroAsignacion~
+        +previsualizarReparto(Albergue, Recurso, double, double, int): List~EntregaPlanificada~
+        +pendientesPorRepartir(Albergue, Recurso, LocalDate): List~Damnificado~
+        +resumenRepartosPendientes(Albergue, LocalDate): List~ResumenRepartoPendiente~
         +deshacerUltimoReparto(): double
         +reporteAlbergue(String): ReporteAlbergue
         +stockVigente(String, TipoRecurso): double
@@ -120,6 +123,9 @@ classDiagram
         -unidad: String
         -cantidad: double
         -fechaHora: LocalDateTime
+        -diasCobertura: int
+        +getProximaEntrega(): LocalDate
+        +getDiasCobertura(): int
         +toString(): String
     }
 
@@ -354,11 +360,11 @@ classDiagram
 
     note for AlbergueService "No imprime nada: devuelve resultados. RF-01 registrarAlbergue. RF-02 registrarIngreso. RF-03 registrarRecurso y actualizarRecurso. RF-05 obtenerPanelSemaforo. RF-06 validarMinimosSphere. RF-07 filtrarAlbergues. RF-08 derivarDamnificado y registrarSalida. RF-09 consultarDisponibilidad y consultarAlbergue."
 
-    note for AsignacionRecurso "RF-04. Orden: nivel de prioridad y luego quien lleva mas tiempo sin recibir ese recurso (se lee del historial). La medicina solo va a quien la necesita."
+    note for AsignacionRecurso "RF-04. Orden: nivel de prioridad y luego quien lleva mas tiempo sin recibir ese recurso (se lee del historial). La medicina solo va a quien la necesita. La vista previa no modifica el inventario; al confirmar se descuenta stock y se registra una constancia con cobertura."
 
-    note for Albergue "La ocupacion se deriva de la lista de damnificados. Las listas expuestas son de solo lectura. El semaforo lo calcula AlbergueService."
+    note for Albergue "La ocupacion se deriva de la lista de damnificados. Todo albergue se crea con los cinco tipos de recurso en cero. Las listas expuestas son de solo lectura. El semaforo lo calcula AlbergueService."
 
-    note for Damnificado "La prioridad se decide por polimorfismo (getNivelPrioridad). Menor sin tutor sube a ALTA. Vulnerable nunca es BAJA."
+    note for Damnificado "La prioridad se decide por polimorfismo (getNivelPrioridad). Menor sin tutor sube a ALTA. Vulnerable nunca es BAJA. La persona vuelve a ser elegible para un recurso al vencer la cobertura de su ultima entrega."
 
     note for RepositorioMySQL "Persistencia en MySQL con JDBC puro y patron DAO. PreparedStatement para el CRUD, CallableStatement para los procedimientos almacenados, try-with-resources en todo."
 

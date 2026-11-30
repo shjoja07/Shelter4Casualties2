@@ -6,7 +6,11 @@ Son un conjunto de normas técnicas universales que definen los niveles esencial
 3. Alojamiento, asentamiento y artículos no alimentarios como ropa.
 4. Acción para el control sanitario.
 
-A partir de ello, se extrajeron los valores mínimos Sphere a cumplir en la asignación de recursos de uno o varios refugios:
+A continuación se documentan los valores de referencia de Sphere considerados por el proyecto. La tabla no
+significa que cada indicador se mida automáticamente: la aplicación solo captura datos suficientes para
+calcular el agua disponible por persona y el espacio vital por persona. Los indicadores de saneamiento,
+distancia, colas, puntos de agua, altura y superficie de asentamiento se conservan como referencia y no
+generan alertas automáticas.
 
 ## Tabla de Valores Mínimos Sphere
 
@@ -34,3 +38,14 @@ A partir de ello, se extrajeron los valores mínimos Sphere a cumplir en la asig
 
 ## Fuentes:
 - The Sphere Handbook: Humanitarian Charter and Minimum Standards in Humanitarian Response, 4ª edición, Sphere Association, 2018.
+
+## Alcance de la implementación
+
+- **Agua:** compara los litros vigentes por ocupante con los valores de 15 L/persona/día y 7.5 L/persona/día.
+  Los días estimados se calculan como stock vigente dividido entre ocupantes por 15 L diarios. Sin ocupantes,
+  no se calcula una razón por persona; la ausencia de inventario crítico sigue siendo una alerta del sistema.
+- **Espacio vital:** compara el área útil configurada para el albergue con 3.5 m² por ocupante.
+- **Otros valores:** son constantes de referencia, no evaluaciones realizadas por la aplicación porque no se
+  capturan los datos necesarios.
+- **Reglas operativas adicionales:** la ocupación (70 %/90 %), los recursos críticos faltantes y los lotes
+  vencidos también influyen en el semáforo; no deben interpretarse como umbrales Sphere de esta tabla.

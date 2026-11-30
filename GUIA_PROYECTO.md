@@ -50,7 +50,13 @@ disponibles por ocupante y los días estimados de cobertura al mínimo diario de
 Al repartir, el stock se descuenta inmediatamente y cada constancia guarda por cuántos días cubre a la persona.
 Cuando vence esa cobertura, esta vuelve a la cola. El Tablero muestra las rondas vencidas, estima la cantidad
 requerida para una ración sugerida de un día y avisa cuánto reponer si el stock vigente no alcanza. La fecha se
-revisa automáticamente mientras la aplicación está abierta.
+revisa automáticamente mientras la aplicación está abierta. Es un aviso para que el encargado actúe: no se
+descuenta stock por consumo estimado diario ni se crea o envía un reparto automáticamente. La reposición se
+registra como nuevo lote y las entregas posteriores se confirman manualmente.
+
+La aplicación evalúa automáticamente agua y espacio vital, que son los indicadores Sphere para los cuales
+captura datos. Los otros valores de `MinimosSphere.md` son referencias documentadas; no se deben presentar como
+controles automáticos. Ocupación, falta de recursos críticos y lotes vencidos son reglas operativas adicionales.
 
 La **prioridad** de cada persona (CRÍTICA, ALTA, MEDIA, BAJA) se decide por polimorfismo en las subclases de
 `Damnificado`: atención médica = CRÍTICA; gestante, niño de 5 años o menos o adulto mayor (60+) = ALTA;
@@ -396,8 +402,10 @@ SELECT @ocupados, @capacidad, @entregas, @total;
 ### 5.4 Datos de prueba
 
 El script crea 4 albergues (A1 Refugio Central, A2 Refugio Norte, A3 Coliseo San Miguel y A4 Colegio Callao),
-4 damnificados de los tres tipos, 7 lotes y 2 constancias de entrega. **Los nombres y DNI son ficticios.**
-A1 queda lleno y en ROJO, para que el semáforo y las alertas se vean desde el primer momento.
+4 damnificados de los tres tipos, 25 filas de inventario y 2 constancias de entrega. Las 25 filas son los cinco
+tipos iniciales por cada albergue más cinco lotes adicionales; las cantidades de agua de A1 y A4 actualizan
+sus filas iniciales. **Los nombres y DNI son ficticios.** A1 queda lleno y en ROJO, para que el semáforo y las
+alertas se vean desde el primer momento.
 
 ---
 
@@ -460,7 +468,9 @@ ventana muestra **Reintentar / Salir**.
 
 ### Paso 1. Instalar Java
 
-Instala **Java 17 o superior** (JDK). Comprueba en una terminal:
+Instala **Java 17 o superior** (JDK, no solo el JRE). Por ejemplo, descarga el instalador Windows x64 de
+[Eclipse Temurin](https://adoptium.net/temurin/releases/) y completa la instalación. Comprueba en una terminal
+nueva:
 
 ```powershell
 java -version
@@ -468,7 +478,7 @@ java -version
 
 ### Paso 2. Instalar MySQL Server 8 y MySQL Workbench
 
-1. Descarga **MySQL Installer** desde el sitio oficial de MySQL (Downloads → MySQL Installer for Windows).
+1. Descarga **MySQL Installer** desde [la página oficial](https://dev.mysql.com/downloads/installer/).
 2. Elige la instalación con **MySQL Server 8** y **MySQL Workbench**.
 3. Durante la instalación define la **contraseña del usuario `root`** y anótala.
 4. Deja el servicio en el **puerto 3306** y marcado para iniciar con Windows.
@@ -526,8 +536,14 @@ db.clave=TU_CONTRASEÑA
 
 El driver ya viene en **`lib/mysql-connector-j-9.1.0.jar`**. Solo hay que agregarlo al classpath:
 
-**VS Code** (con *Extension Pack for Java*): los `.jar` de `lib/` se agregan solos (sección *Java Projects →
-Referenced Libraries*). Si no aparece, en *Referenced Libraries* pulsa **+** y elige el `.jar`.
+**VS Code**:
+
+1. Instala [Visual Studio Code](https://code.visualstudio.com/) si aún no lo tienes.
+2. En la vista *Extensions*, instala **Extension Pack for Java** (Microsoft).
+3. Usa *File → Open Folder* y selecciona la carpeta raíz del proyecto (la que contiene `src`, `lib` y
+   `database.sql`).
+4. Abre *Java Projects → Referenced Libraries*. Los `.jar` de `lib/` se agregan solos; si no aparece el
+   conector, pulsa **+** y elige `lib/mysql-connector-j-9.1.0.jar`.
 
 **NetBeans**: clic derecho en el proyecto → *Properties* → *Libraries* → *Classpath* → **Add JAR/Folder** →
 `lib/mysql-connector-j-9.1.0.jar`.
@@ -559,6 +575,7 @@ texto. La interfaz también se puede abrir directamente con `com.shelter.ui.Vent
 **Desde la terminal (PowerShell)**, en la carpeta del proyecto:
 
 ```powershell
+New-Item -ItemType Directory -Force out | Out-Null
 $f = Get-ChildItem -Recurse src -Filter *.java | ForEach-Object FullName
 javac --release 17 -encoding UTF-8 -d out $f
 java -cp "out;lib/mysql-connector-j-9.1.0.jar" com.shelter.Main
@@ -596,6 +613,7 @@ validaciones, semáforo, Sphere, reparto, deshacer, derivación, reconstrucción
 desde MySQL...). No necesitan MySQL ni librerías externas:
 
 ```powershell
+New-Item -ItemType Directory -Force out | Out-Null
 $f = Get-ChildItem -Recurse src, test -Filter *.java | ForEach-Object FullName
 javac --release 17 -encoding UTF-8 -d out $f
 java -cp out com.shelter.PruebasShelter
@@ -623,8 +641,10 @@ El programa termina con código 1 si alguna prueba falla.
 | "MySQL rechazó el usuario o la contraseña" | Credenciales incorrectas | Revisa `db.usuario` y `db.clave` en `db.properties` |
 | "La base de datos no existe" | No se ejecutó el script | Paso 3 |
 | "Faltan tablas o procedimientos" | Instalación nueva incompleta, o falta aplicar la actualización | Instalación nueva: completa `database.sql`; base existente: ejecuta `database_migracion.sql` para conservar datos |
+| Error 1175 al actualizar recursos durante la migración | MySQL Workbench Safe Updates bloqueó una actualización sin filtro por clave | Usa la versión actual de `database_migracion.sql` y ejecútala completa; sus actualizaciones filtran por `id`. No hace falta desactivar Safe Updates |
 | "Public Key Retrieval is not allowed" | Configuración de autenticación de MySQL 8 | La URL ya incluye `allowPublicKeyRetrieval=true`; si cambiaste `db.url` a mano, conserva los parámetros |
 | Error 1064 al ejecutar el script | Se ejecutó solo una parte, o el cliente no entiende `DELIMITER` | Ejecuta el archivo completo desde MySQL Workbench |
+| Error 1175 al actualizar recursos durante la migración | MySQL Workbench Safe Updates bloqueó una actualización sin filtro por clave | Usa la versión actual de `database_migracion.sql` y ejecútala completa; sus actualizaciones filtran por `id`. No hace falta desactivar Safe Updates |
 | "Ya existe un registro con esos datos" | DNI o ID repetido | Usa otro DNI o ID |
 | Los cambios de otro integrante no se ven | El estado se leyó al abrir el programa | Historial → *Recargar desde MySQL* |
 

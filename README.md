@@ -25,6 +25,7 @@ Tiene una interfaz gráfica Swing (por defecto) y un menú de consola.
 2. Copia `db.properties.ejemplo` como `db.properties` y escribe tu usuario y contraseña de MySQL.
 3. Compila y ejecuta desde la carpeta del proyecto (PowerShell):
 ```
+New-Item -ItemType Directory -Force out | Out-Null
 $f = Get-ChildItem -Recurse src -Filter *.java | ForEach-Object FullName
 javac --release 17 -encoding UTF-8 -d out $f
 java -cp "out;lib/mysql-connector-j-9.1.0.jar" com.shelter.Main
@@ -52,11 +53,13 @@ db.properties.ejemplo        Plantilla de configuración de la conexión
 GUIA_PROYECTO.md             Guía técnica completa del proyecto
 Clases.md, CasosDeUso.md     Diagramas (Mermaid)
 MinimosSphere.md             Tabla de valores Sphere usados
-GUIA_DE_CAMBIOS.md           Historial de cambios y su motivo
+PRODUCT.md                   Propósito, usuarios, capacidades y límites del producto
+GUIA_DE_CAMBIOS.md           Decisiones de diseño y evolución desde el estado final
 ```
 
 ## Pruebas
 ```
+New-Item -ItemType Directory -Force out | Out-Null
 $f = Get-ChildItem -Recurse src, test -Filter *.java | ForEach-Object FullName
 javac --release 17 -encoding UTF-8 -d out $f
 java -cp out com.shelter.PruebasShelter
@@ -89,10 +92,14 @@ el cambio se descarta y la pantalla vuelve a mostrar lo que hay en la base.
   (menos de 15 L/persona amarillo; menos de 7.5 rojo), espacio vital (menos de 3.5 m²/persona rojo),
   cualquier recurso crítico sin stock vigente (rojo, incluso si aún no hay ocupantes) y lotes vencidos
   (amarillo). Cada albergue se crea con todos los tipos de recurso registrados en cero. En Agua, el tablero
-  separa litros totales, litros por ocupante y días estimados al mínimo de 15 L/persona/día.
+  separa litros totales, litros por ocupante y días estimados al mínimo de 15 L/persona/día. Los indicadores
+  Sphere de agua y espacio vital se calculan con datos del sistema; los demás valores documentados son
+  referencias, no controles automáticos.
 - **Reparto**: primero por nivel de prioridad y, a igual nivel, quien lleva más tiempo sin recibir ese recurso.
   La medicina solo se entrega a quien la necesita. Cada entrega registra sus días de cobertura y la fecha de
   próxima entrega; una persona no vuelve a aparecer en la cola hasta que esa cobertura vence. El stock se
   descuenta al repartir. Cuando vence una ronda, el Tablero avisa cuántas personas la necesitan y compara la
-  ración sugerida de un día con el stock vigente; si falta, muestra cuánto reponer. El estado se actualiza al
-  cambiar de fecha aunque la aplicación siga abierta. Al agua le corresponden 15 L por persona/día como referencia.
+  ración sugerida de un día con el stock vigente; si falta, muestra cuánto reponer. El aviso es operativo:
+  no se realiza consumo físico ni reparto automático por el paso del tiempo, y el usuario registra la siguiente
+  entrega o reposición. El estado se actualiza al cambiar de fecha aunque la aplicación siga abierta. Al agua
+  le corresponden 15 L por persona/día como referencia.

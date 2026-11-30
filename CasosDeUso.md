@@ -19,6 +19,8 @@ flowchart LR
         RF08(["RF-08 Registrar salida o reubicación<br/>(regenera código al trasladar)"])
         UC_Historial(["Ver historial de asignaciones"])
         UC_Persistencia(["Persistir datos en MySQL y ver reportes"])
+        UC_Rondas(["Consultar rondas vencidas<br/>y déficit estimado"])
+        UC_Reposicion(["Registrar reposición<br/>de lotes"])
 
         UC_CalcularPrioridad(["Calcular prioridad<br/>de asignación"])
         RF09(["RF-09 Consultar disponibilidad<br/>de otros albergues"])
@@ -35,6 +37,8 @@ flowchart LR
     Encargado --- RF08
     Encargado --- UC_Historial
     Encargado --- UC_Persistencia
+    Encargado --- UC_Rondas
+    Encargado --- UC_Reposicion
 
     %% Relaciones entre casos de uso
     RF02 -.->|«include»| UC_CalcularPrioridad
@@ -45,6 +49,8 @@ flowchart LR
 
     RF05 -.->|«include»| RF06
     RF05 -.->|«include»| RF09
+    UC_Rondas -.->|consulta stock vigente| RF03
+    UC_Reposicion -.->|actualiza stock| RF03
     RF08 -.->|«include»| RF09
 
     %% Nota del actor
@@ -57,6 +63,6 @@ flowchart LR
     classDef nota fill:#fff4cc,stroke:#b7950b,color:#333333
 
     class Encargado actor
-    class RF01,RF02,RF03,RF04,RF05,RF06,RF07,RF08,RF09,UC_CalcularPrioridad,UC_Historial,UC_Persistencia casoUso
+    class RF01,RF02,RF03,RF04,RF05,RF06,RF07,RF08,RF09,UC_CalcularPrioridad,UC_Historial,UC_Persistencia,UC_Rondas,UC_Reposicion casoUso
     class Nota nota
 ```
