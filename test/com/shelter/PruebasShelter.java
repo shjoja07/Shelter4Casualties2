@@ -16,6 +16,7 @@ import com.shelter.service.AlbergueService.ResultadoDerivacion;
 import com.shelter.service.AlbergueService.ResultadoIngreso;
 import com.shelter.service.AsignacionRecurso;
 import com.shelter.service.FiltroAlbergue;
+import com.shelter.ui.componentes.Formularios;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -97,6 +98,24 @@ public class PruebasShelter {
             a.alojar(general(30));
             a.alojar(general(31));
             verificar(a.getOcupacionActual() == 2 && a.getCuposDisponibles() == 1, "ocupación 2, cupos 1");
+        });
+        prueba("cada refugio inicia con todos los tipos de recurso registrados en cero", () -> {
+            Albergue a = new Albergue("X", "X", "d", 3);
+            verificar(a.getRecursos().size() == TipoRecurso.values().length, "catálogo completo");
+            verificar(a.getEstadoSemaforo() == NivelSemaforo.ROJO, "la carencia crítica inicial es ROJA");
+            for (TipoRecurso tipo : TipoRecurso.values()) {
+                verificar(a.getRecursos().stream().anyMatch(r -> r.getTipo() == tipo
+                        && r.getCantidadDisponible() == 0), "falta " + tipo);
+            }
+        });
+        prueba("el calendario de vencimiento permite activar, elegir y borrar una fecha", () -> {
+            Formularios.CampoFecha calendario = new Formularios.CampoFecha();
+            verificar(calendario.getFecha() == null, "sin marcar, el lote no vence");
+            LocalDate vencimiento = LocalDate.of(2027, 6, 15);
+            calendario.setFecha(vencimiento);
+            verificar(vencimiento.equals(calendario.getFecha()), "conservar fecha seleccionada");
+            calendario.setFecha(null);
+            verificar(calendario.getFecha() == null, "se puede quitar el vencimiento");
         });
         prueba("no se puede modificar la lista de damnificados desde fuera", () -> {
             Albergue a = new Albergue("X", "X", "d", 3);
@@ -256,8 +275,9 @@ public class PruebasShelter {
             AsignacionRecurso asig = new AsignacionRecurso(s);
             List<RegistroAsignacion> r = asig.asignar(a2, arroz, 10);
             double entregado = r.stream().mapToDouble(RegistroAsignacion::getCantidad).sum();
-            verificar(Math.abs(entregado - 2.5) < 1e-9, "se entrega exactamente el stock: " + entregado);
-            verificar(arroz.getCantidadDisponible() >= 0 && arroz.getCantidadDisponible() < 1e-9, "stock en 0, no negativo");
+            verificar(Math.abs(entregado - 2.0) < 1e-9, "solo se entregan raciones completas: " + entregado);
+            verificar(Math.abs(arroz.getCantidadDisponible() - 0.5) < 1e-9,
+                    "el sobrante no se reparte como ración parcial");
         });
         prueba("con poco stock, recibe primero quien tiene mayor prioridad", () -> {
             AlbergueService s = servicioConDosAlbergues();
@@ -289,6 +309,43 @@ public class PruebasShelter {
             String recibio = asig.getHistorial().get(0).getDni();
             List<RegistroAsignacion> segunda = asig.asignar(a2, pan, 1); // 2.ª ronda
             verificar(!segunda.get(0).getDni().equals(recibio), "debe recibir el otro (no repetir al mismo)");
+        });
+        prueba("cada entrega registra su cobertura y vuelve a estar pendiente al vencer", () -> {
+            AlbergueService s = servicioConDosAlbergues();
+            Damnificado persona = general(30);
+            s.registrarIngreso("A2", persona);
+            Albergue a2 = s.buscarPorId("A2").get();
+            Recurso pan = new Recurso(TipoRecurso.ALIMENTO, "Pan", "kg", 10, null);
+            s.registrarRecurso("A2", pan);
+            AsignacionRecurso asig = new AsignacionRecurso(s);
+            LocalDate hoy = LocalDate.now();
+            RegistroAsignacion entrega = asig.asignar(a2, pan, 2, 2, 3).get(0);
+            verificar(entrega.getDiasCobertura() == 3, "la constancia guarda el plazo");
+            verificar(entrega.getProximaEntrega().equals(hoy.plusDays(3)), "fecha de próxima entrega");
+            verificar(asig.pendientesPorRepartir(a2, pan, hoy).isEmpty(), "cubierto hoy");
+            verificar(asig.pendientesPorRepartir(a2, pan, hoy.plusDays(2)).isEmpty(), "aún cubierto");
+            verificar(asig.pendientesPorRepartir(a2, pan, hoy.plusDays(3)).size() == 1, "pendiente al vencer");
+            verificar(asig.previsualizar(a2, pan, 2, 2, 1).isEmpty(),
+                    "no se repite la entrega mientras sigue cubierta");
+        });
+        prueba("el último damnificado queda pendiente si solo alcanza para una ración parcial", () -> {
+            AlbergueService s = servicioConDosAlbergues();
+            Damnificado p1 = general(30);
+            Damnificado p2 = general(31);
+            s.registrarIngreso("A2", p1);
+            s.registrarIngreso("A2", p2);
+            Albergue a2 = s.buscarPorId("A2").get();
+            Recurso pan = new Recurso(TipoRecurso.ALIMENTO, "Pan", "kg", 1.5, null);
+            s.registrarRecurso("A2", pan);
+            AsignacionRecurso asig = new AsignacionRecurso(s);
+            List<Damnificado> orden = asig.calcularOrdenPrioridad(a2, pan);
+            List<RegistroAsignacion> entregas = asig.asignar(a2, pan, 1.5, 1, 4);
+            verificar(entregas.size() == 1 && entregas.get(0).getIdDamnificado().equals(orden.get(0).getId()),
+                    "solo la primera persona recibe la ración completa");
+            List<Damnificado> pendientes = asig.pendientesPorRepartir(a2, pan, LocalDate.now());
+            verificar(pendientes.size() == 1 && pendientes.get(0).getId().equals(orden.get(1).getId()),
+                    "la persona sin ración completa sigue pendiente");
+            verificar(Math.abs(pan.getCantidadDisponible() - 0.5) < 1e-9, "queda 0.5 sin distribuir");
         });
         prueba("la MEDICINA solo se reparte a quien la necesita", () -> {
             AlbergueService s = servicioConDosAlbergues();
@@ -326,13 +383,16 @@ public class PruebasShelter {
             esperarExcepcion(() -> asig.asignar(a2, ok, 0), "cantidad 0");
             esperarExcepcion(() -> asig.asignar(a2, ok, Double.NaN), "NaN");
             esperarExcepcion(() -> asig.asignar(a2, ok, 5, -1), "por persona negativa");
+            esperarExcepcion(() -> asig.asignar(a2, ok, 5, 1, 0), "cobertura cero");
         });
         prueba("registrarRecurso: suma lotes iguales, rechaza vencidos y agua que no esté en litros", () -> {
             AlbergueService s = servicioConDosAlbergues();
             s.registrarRecurso("A1", new Recurso(TipoRecurso.ALIMENTO, "Arroz", "kg", 5, null));
             s.registrarRecurso("A1", new Recurso(TipoRecurso.ALIMENTO, "arroz", "KG", 3, null));
-            verificar(s.buscarPorId("A1").get().getRecursos().size() == 1, "un solo lote");
-            verificar(Math.abs(s.buscarPorId("A1").get().getRecursos().get(0).getCantidadDisponible() - 8) < 1e-9, "suma 8");
+            List<Recurso> arroz = s.buscarPorId("A1").get().getRecursos().stream()
+                    .filter(r -> r.getTipo() == TipoRecurso.ALIMENTO && r.getNombre().equals("Arroz")).toList();
+            verificar(arroz.size() == 1, "un solo lote idéntico");
+            verificar(Math.abs(arroz.get(0).getCantidadDisponible() - 8) < 1e-9, "suma 8");
             esperarExcepcion(() -> s.registrarRecurso("A1",
                     new Recurso(TipoRecurso.ALIMENTO, "Viejo", "kg", 1, LocalDate.now().minusDays(2))), "vencido");
             esperarExcepcion(() -> s.registrarRecurso("A1",
@@ -350,11 +410,11 @@ public class PruebasShelter {
 
         // ------------------------------------------------------------------
         System.out.println("\n[Semáforo y mínimos Sphere (RF-05, RF-06)]");
-        prueba("ocupación: vacío VERDE, 70% AMARILLO, 90% o más ROJO", () -> {
+        prueba("ocupación: con recursos suficientes 70% AMARILLO, 90% o más ROJO", () -> {
             AlbergueService s = new AlbergueService();
             s.registrarAlbergue(new Albergue("O", "O", "d", 10)); // sin área: no se evalúa espacio
             Albergue o = s.buscarPorId("O").get();
-            verificar(s.calcularSemaforo(o) == NivelSemaforo.VERDE, "vacío VERDE");
+            verificar(s.calcularSemaforo(o) == NivelSemaforo.ROJO, "vacío sin recursos críticos = ROJO");
             for (int i = 0; i < 7; i++) {
                 s.registrarIngreso("O", general(30));
                 if (i < 6) {
@@ -370,13 +430,12 @@ public class PruebasShelter {
             }
             verificar(s.calcularSemaforo(o) == NivelSemaforo.ROJO, "9/10 = 90% ROJO");
         });
-        prueba("el semáforo se actualiza solo al ingresar gente", () -> {
-            AlbergueService s = servicioConDosAlbergues();
-            Albergue a1 = s.buscarPorId("A1").get();
-            verificar(a1.getEstadoSemaforo() == NivelSemaforo.VERDE, "nace VERDE");
-            s.registrarIngreso("A1", general(30));
-            s.registrarIngreso("A1", general(31)); // 2/2 = 100%
-            verificar(a1.getEstadoSemaforo() == NivelSemaforo.ROJO, "lleno => ROJO sin llamar a nadie más");
+        prueba("un refugio vacío con agua registrada en cero queda ROJO", () -> {
+            AlbergueService s = new AlbergueService();
+            Albergue albergue = new Albergue("A", "A", "d", 5);
+            s.registrarAlbergue(albergue);
+            verificar(albergue.getCantidadTotal(TipoRecurso.AGUA) == 0, "agua registrada en cero");
+            verificar(albergue.getEstadoSemaforo() == NivelSemaforo.ROJO, "sin recursos críticos = ROJO");
         });
         prueba("agua: por debajo de 15 L/persona AMARILLO; por debajo de 7.5 ROJO; suficiente = sin alerta", () -> {
             AlbergueService s = new AlbergueService();
@@ -476,7 +535,8 @@ public class PruebasShelter {
             lote2.setId(2);
             a.incorporarRecursoGuardado(lote1);
             a.incorporarRecursoGuardado(lote2);
-            verificar(a.getRecursos().size() == 2, "cada fila de la tabla recurso es un lote propio");
+            verificar(a.getRecursos().stream().filter(r -> r.getTipo() == TipoRecurso.AGUA).count() == 2,
+                    "cada fila de la tabla recurso es un lote propio");
             verificar(a.getCantidadTotal(TipoRecurso.AGUA) == 30, "el stock total suma ambos lotes");
             esperarExcepcion(() -> a.incorporarRecursoGuardado(agua(5)), "un lote sin id no viene de la base");
         });

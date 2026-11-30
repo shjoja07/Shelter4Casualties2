@@ -17,6 +17,8 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Function;
@@ -130,29 +132,151 @@ public final class Formularios {
     // FECHA CON SELECTOR (en lugar de escribir AAAA-MM-DD)
     // =========================================================
 
-    /** Casilla "Vence" + selector de fecha. Sin marcar = el lote no vence. */
+    /** Casilla "Vence" + calendario desplegable. Sin marcar = el lote no vence. */
     public static class CampoFecha extends JPanel {
         private static final long serialVersionUID = 1L;
         private final JCheckBox chkVence = casilla("Vence el");
-        private final javax.swing.JSpinner spnFecha = new javax.swing.JSpinner(
-                new javax.swing.SpinnerDateModel(new java.util.Date(), null, null, java.util.Calendar.DAY_OF_MONTH));
         private final java.awt.CardLayout cartas = new java.awt.CardLayout();
         private final JPanel valor = new JPanel(cartas);
+        private final javax.swing.JButton btnFecha = new javax.swing.JButton();
+        private final javax.swing.JPopupMenu calendario = new javax.swing.JPopupMenu();
+        private final JComboBox<String> cmbMes = new JComboBox<>(new String[]{
+                "enero", "febrero", "marzo", "abril", "mayo", "junio",
+                "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"
+        });
+        private final javax.swing.JSpinner spnAnio = new javax.swing.JSpinner(
+                new javax.swing.SpinnerNumberModel(LocalDate.now().getYear(), 1000, 9999, 1));
+        private final JPanel dias = new JPanel(new java.awt.GridLayout(0, 7, 2, 2));
+        private LocalDate fecha = LocalDate.now();
+        private YearMonth mesVisible = YearMonth.now();
+        private boolean actualizandoNavegacion;
 
         public CampoFecha() {
             super(new java.awt.BorderLayout(10, 0));
             setOpaque(false);
-            spnFecha.setEditor(new javax.swing.JSpinner.DateEditor(spnFecha, "dd/MM/yyyy"));
-            spnFecha.getAccessibleContext().setAccessibleName("Fecha de vencimiento");
-            // Sin vencimiento se lee "No vence" en vez de un selector gris deshabilitado
+            btnFecha.setText(formatear(fecha));
+            btnFecha.setToolTipText("Elegir fecha de vencimiento");
+            btnFecha.getAccessibleContext().setAccessibleName("Abrir calendario de vencimiento");
             JLabel noVence = etiqueta("No vence");
             valor.setOpaque(false);
             valor.add(noVence, "NO");
-            valor.add(spnFecha, "SI");
+            valor.add(btnFecha, "SI");
             chkVence.addActionListener(e -> mostrar());
             add(chkVence, java.awt.BorderLayout.WEST);
             add(valor, java.awt.BorderLayout.CENTER);
+            construirCalendario();
+            btnFecha.addActionListener(e -> {
+                mesVisible = YearMonth.from(fecha);
+                sincronizarNavegacion();
+                actualizarDias();
+                calendario.show(btnFecha, 0, btnFecha.getHeight());
+            });
             mostrar();
+        }
+
+        private void construirCalendario() {
+            javax.swing.JButton anteriorAnio = new javax.swing.JButton("«");
+            javax.swing.JButton anteriorMes = new javax.swing.JButton("‹");
+            javax.swing.JButton siguienteMes = new javax.swing.JButton("›");
+            javax.swing.JButton siguienteAnio = new javax.swing.JButton("»");
+            anteriorAnio.setToolTipText("Año anterior");
+            anteriorMes.setToolTipText("Mes anterior");
+            siguienteMes.setToolTipText("Mes siguiente");
+            siguienteAnio.setToolTipText("Año siguiente");
+
+            JPanel navegacion = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.CENTER, 3, 3));
+            navegacion.add(anteriorAnio);
+            navegacion.add(anteriorMes);
+            navegacion.add(cmbMes);
+            navegacion.add(spnAnio);
+            navegacion.add(siguienteMes);
+            navegacion.add(siguienteAnio);
+            spnAnio.setEditor(new javax.swing.JSpinner.NumberEditor(spnAnio, "0000"));
+
+            anteriorAnio.addActionListener(e -> moverMes(-12));
+            anteriorMes.addActionListener(e -> moverMes(-1));
+            siguienteMes.addActionListener(e -> moverMes(1));
+            siguienteAnio.addActionListener(e -> moverMes(12));
+            cmbMes.addActionListener(e -> {
+                if (!actualizandoNavegacion && cmbMes.getSelectedIndex() >= 0) {
+                    cambiarMes(YearMonth.of(mesVisible.getYear(), cmbMes.getSelectedIndex() + 1));
+                }
+            });
+            spnAnio.addChangeListener(e -> {
+                if (!actualizandoNavegacion) {
+                    cambiarMes(YearMonth.of((Integer) spnAnio.getValue(), mesVisible.getMonth()));
+                }
+            });
+
+            JPanel contenido = new JPanel(new java.awt.BorderLayout(0, 4));
+            contenido.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+            contenido.add(navegacion, java.awt.BorderLayout.NORTH);
+            contenido.add(dias, java.awt.BorderLayout.CENTER);
+            calendario.add(contenido);
+            actualizarDias();
+        }
+
+        private void moverMes(int cantidad) {
+            if (cantidad < 0 && mesVisible.getYear() == 1000 && mesVisible.getMonthValue() == 1
+                    || cantidad > 0 && mesVisible.getYear() == 9999 && mesVisible.getMonthValue() == 12) {
+                return;
+            }
+            cambiarMes(mesVisible.plusMonths(cantidad));
+        }
+
+        private void cambiarMes(YearMonth nuevo) {
+            if (nuevo.getYear() < 1000 || nuevo.getYear() > 9999) {
+                return;
+            }
+            mesVisible = nuevo;
+            sincronizarNavegacion();
+            actualizarDias();
+        }
+
+        private void sincronizarNavegacion() {
+            actualizandoNavegacion = true;
+            cmbMes.setSelectedIndex(mesVisible.getMonthValue() - 1);
+            spnAnio.setValue(mesVisible.getYear());
+            actualizandoNavegacion = false;
+        }
+
+        private void actualizarDias() {
+            dias.removeAll();
+            for (String nombre : new String[]{"L", "M", "X", "J", "V", "S", "D"}) {
+                JLabel etiqueta = new JLabel(nombre, JLabel.CENTER);
+                etiqueta.setForeground(Tema.TEXTO_SUAVE);
+                dias.add(etiqueta);
+            }
+            LocalDate primero = mesVisible.atDay(1);
+            int desplazamiento = primero.getDayOfWeek().getValue() - 1;
+            for (int celda = 0; celda < 42; celda++) {
+                int numero = celda - desplazamiento + 1;
+                if (numero < 1 || numero > mesVisible.lengthOfMonth()) {
+                    dias.add(new JLabel());
+                    continue;
+                }
+                LocalDate dia = mesVisible.atDay(numero);
+                javax.swing.JButton botonDia = new javax.swing.JButton(Integer.toString(numero));
+                botonDia.setMargin(new Insets(2, 2, 2, 2));
+                botonDia.setPreferredSize(new java.awt.Dimension(30, 26));
+                botonDia.setToolTipText(dia.toString());
+                if (dia.equals(fecha)) {
+                    botonDia.setBackground(Tema.ACENTO);
+                    botonDia.setForeground(java.awt.Color.WHITE);
+                }
+                botonDia.addActionListener(e -> {
+                    fecha = dia;
+                    btnFecha.setText(formatear(fecha));
+                    calendario.setVisible(false);
+                });
+                dias.add(botonDia);
+            }
+            dias.revalidate();
+            dias.repaint();
+        }
+
+        private static String formatear(LocalDate fecha) {
+            return fecha.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         }
 
         private void mostrar() {
@@ -161,18 +285,18 @@ public final class Formularios {
 
         /** Fecha elegida, o null si el lote no vence. */
         public LocalDate getFecha() {
-            if (!chkVence.isSelected()) {
-                return null;
-            }
-            java.util.Date d = (java.util.Date) spnFecha.getValue();
-            return d.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+            return chkVence.isSelected() ? fecha : null;
         }
 
         public void setFecha(LocalDate fecha) {
             chkVence.setSelected(fecha != null);
             mostrar();
             if (fecha != null) {
-                spnFecha.setValue(java.util.Date.from(fecha.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()));
+                this.fecha = fecha;
+                mesVisible = YearMonth.from(fecha);
+                btnFecha.setText(formatear(fecha));
+                sincronizarNavegacion();
+                actualizarDias();
             }
         }
     }

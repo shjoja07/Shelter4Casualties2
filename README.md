@@ -16,8 +16,12 @@ Tiene una interfaz gráfica Swing (por defecto) y un menú de consola.
 - Driver JDBC `mysql-connector-j`, incluido en `lib/mysql-connector-j-9.1.0.jar`.
 
 ## Inicio rápido
-1. En MySQL Workbench, abre y ejecuta completo `database.sql` (crea la base `shelter4casualties`, sus tablas,
-   procedimientos almacenados y datos de prueba).
+1. Elige **una sola** ruta para preparar MySQL:
+   - **Base nueva o reinstalación de prueba:** ejecuta `database.sql`. Crea el esquema y datos de prueba, pero
+     elimina y recrea las tablas; **no lo ejecutes sobre datos que quieras conservar**.
+   - **Base existente con datos que se deben conservar:** ejecuta `database_migracion.sql` solamente. La migración
+     es idempotente: añade cobertura, actualiza ambos procedimientos y registra tipos de recursos faltantes sin
+     borrar ni cambiar las existencias. **No ejecutes también `database.sql`**.
 2. Copia `db.properties.ejemplo` como `db.properties` y escribe tu usuario y contraseña de MySQL.
 3. Compila y ejecuta desde la carpeta del proyecto (PowerShell):
 ```
@@ -43,6 +47,7 @@ src/com/shelter/
 test/com/shelter/            PruebasShelter (pruebas de la lógica, sin dependencias ni base de datos)
 lib/                         mysql-connector-j-9.1.0.jar (driver JDBC)
 database.sql                 Script MySQL: tablas, llaves, restricciones, procedimientos y datos de prueba
+database_migracion.sql       Migración no destructiva para bases existentes
 db.properties.ejemplo        Plantilla de configuración de la conexión
 GUIA_PROYECTO.md             Guía técnica completa del proyecto
 Clases.md, CasosDeUso.md     Diagramas (Mermaid)
@@ -68,7 +73,8 @@ el cambio se descarta y la pantalla vuelve a mostrar lo que hay en la base.
 - **Tablero**: qué hacer en el albergue elegido (alertas con su acción), semáforo, red de albergues con filtros,
   recursos e inventario.
 - **Damnificados**: ingreso con vista previa de la prioridad, traslado, salida y ubicación por DNI.
-- **Recursos**: registro y modificación de lotes, reparto priorizado con confirmación y opción de deshacer.
+- **Recursos**: registro y modificación de lotes (nombre sugerido por tipo y calendario desplegable para vencimientos),
+  reparto priorizado con cobertura y próxima fecha, confirmación y opción de deshacer.
 - **Historial**: entregas con búsqueda, recarga desde MySQL y reporte por albergue calculado con procedimientos
   almacenados.
 
@@ -81,6 +87,10 @@ el cambio se descarta y la pantalla vuelve a mostrar lo que hay en la base.
   Dos refugios no pueden compartir prefijo y un código nunca se reutiliza (el contador se guarda en MySQL).
 - **Semáforo** = la gravedad más alta entre: ocupación (amarillo desde 70 %, rojo desde 90 %), agua
   (menos de 15 L/persona amarillo; menos de 7.5 rojo), espacio vital (menos de 3.5 m²/persona rojo),
-  recursos críticos sin stock con gente alojada (rojo) y lotes vencidos (amarillo).
+  cualquier recurso crítico sin stock vigente (rojo, incluso si aún no hay ocupantes) y lotes vencidos
+  (amarillo). Cada albergue se crea con todos los tipos de recurso registrados en cero.
 - **Reparto**: primero por nivel de prioridad y, a igual nivel, quien lleva más tiempo sin recibir ese recurso.
-  La medicina solo se entrega a quien la necesita. Al agua le corresponden 15 L por persona por defecto.
+  La medicina solo se entrega a quien la necesita. Cada entrega registra sus días de cobertura y la fecha de
+  próxima entrega; una persona no vuelve a aparecer en la cola hasta que esa cobertura vence. El panel muestra
+  cuántas personas están pendientes y la próxima fecha de reparto. Al agua le corresponden 15 L por persona/día
+  como referencia.

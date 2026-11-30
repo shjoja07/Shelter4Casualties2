@@ -42,7 +42,8 @@ el **encargado de albergue**, que necesita:
 
 El **semáforo** de cada albergue es la gravedad más alta entre: ocupación (amarillo desde 70 %, rojo desde 90 %),
 agua (menos de 15 L/persona amarillo, menos de 7.5 L rojo), espacio vital (menos de 3.5 m²/persona rojo),
-recursos críticos sin stock con gente alojada (rojo) y lotes vencidos (amarillo). Los valores vienen del
+recursos críticos sin stock vigente (rojo, haya o no ocupantes) y lotes vencidos (amarillo). Todo albergue
+empieza con los cinco tipos de recurso registrados y cantidad cero. Los valores vienen del
 Manual Sphere 2018 (ver `MinimosSphere.md`).
 
 La **prioridad** de cada persona (CRÍTICA, ALTA, MEDIA, BAJA) se decide por polimorfismo en las subclases de
@@ -116,6 +117,7 @@ Así la pantalla nunca muestra algo que no está guardado, y no hay nada que "gu
 ```
 Shelter4Casualties2/
 ├── database.sql                   Script MySQL completo (tablas, procedimientos, datos de prueba)
+├── database_migracion.sql         Migración no destructiva para bases existentes
 ├── db.properties.ejemplo          Plantilla de configuración de la conexión (copiar a db.properties)
 ├── lib/
 │   └── mysql-connector-j-9.1.0.jar   Driver JDBC de MySQL
@@ -159,7 +161,7 @@ Shelter4Casualties2/
 │       └── componentes/           SemaforoComponente, Tarjeta, TarjetaRecurso, BotonModerno, BarraNivel,
 │                                  FilaAlerta, Formularios, Formatos, Iconos, Renderizadores
 ├── test/com/shelter/
-│   └── PruebasShelter.java        48 pruebas de la lógica (no necesitan MySQL)
+│   └── PruebasShelter.java        52 pruebas de la lógica (no necesitan MySQL)
 ├── GUIA_PROYECTO.md               Esta guía
 ├── README.md                      Resumen e inicio rápido
 ├── Clases.md / CasosDeUso.md      Diagramas UML (Mermaid)
@@ -189,8 +191,8 @@ Shelter4Casualties2/
 | `DamnificadoVulnerable` | Gestante, enfermedad crónica o discapacidad. Nunca es BAJA. Guarda la verificación post-atención (`atendido`, `estable`). |
 | `Recurso` | Lote de inventario: tipo, nombre, unidad, cantidad y vencimiento. Tiene un `id` (0 = aún no guardado) que asigna MySQL una sola vez. Valida que la cantidad sea un número válido no negativo. |
 | `Distribuible` | Interfaz de todo lo que se puede repartir (`Recurso` la implementa). |
-| `RegistroAsignacion` | Constancia de una entrega: albergue, código, DNI y nombre de la persona, recurso, cantidad, fecha y hora. Sus datos son inmutables; su `id` lo asigna MySQL una sola vez. |
-| `TipoRecurso` | Enum AGUA, ALIMENTO, MEDICINA (críticos), ABRIGO, HIGIENE. |
+| `RegistroAsignacion` | Constancia inmutable de una entrega: persona, recurso, cantidad, fecha/hora y días de cobertura. `getProximaEntrega()` define cuándo la persona vuelve a ser elegible; su `id` lo asigna MySQL una sola vez. |
+| `TipoRecurso` | Enum AGUA, ALIMENTO, MEDICINA (críticos), ABRIGO, HIGIENE; define el lote inicial en cero para cada tipo. |
 | `NivelPrioridad` | Enum CRÍTICA, ALTA, MEDIA, BAJA, con su orden (1 a 4). |
 | `NivelSemaforo` | Enum VERDE, AMARILLO, ROJO, con `peor()` para combinar estados. |
 | `Alerta` | Record con gravedad, código (OCUPACION, AGUA, ESPACIO, CAPACIDAD, RECURSO_FALTANTE, RECURSO_VENCIDO), mensaje y recurso involucrado. |
@@ -200,7 +202,7 @@ Shelter4Casualties2/
 | Clase | Responsabilidad |
 |---|---|
 | `AlbergueService` | Mantiene la red de albergues en memoria y aplica todas las reglas: registrar albergue (ID y prefijo únicos), ingreso (DNI y nombre únicos en la red, cupo), derivación, salida, inventario, semáforo, mínimos Sphere, alertas, filtros y resumen de la red. No imprime ni sabe de MySQL: devuelve resultados (`ResultadoIngreso`, `ResultadoDerivacion`, listas, `Optional`). |
-| `AsignacionRecurso` | Reparto priorizado (RF-04): ordena por prioridad y, a igual prioridad, por quién lleva más tiempo sin recibir ese recurso. La medicina solo va a quien la necesita. `previsualizar()` calcula el reparto sin modificar nada (para la confirmación) y `deshacerUltimoReparto()` lo revierte. Guarda el historial en memoria. |
+| `AsignacionRecurso` | Reparto priorizado (RF-04): ordena por prioridad y tiempo desde la última entrega, respeta los días de cobertura para volver a habilitar a cada persona y solo asigna medicina a quien la necesita. `previsualizar()` calcula sin modificar nada y `deshacerUltimoReparto()` revierte la última ronda. |
 | `FiltroAlbergue` | Record con los criterios de filtro (cupos mínimos, distrito, estado, recurso faltante). |
 
 ### 4.4 Paquete `controller`
@@ -249,8 +251,8 @@ incluso si ocurre una excepción: no quedan conexiones colgadas.
 | `VentanaPrincipal` | Ventana: encabezado, navegación lateral (Ctrl+1…4) y las cuatro vistas. Al abrirse llama a `controller.recargar()`; si MySQL no responde, muestra un `JOptionPane` con la causa y las opciones **Reintentar** o **Salir**. Instala un manejador global para que cualquier `PersistenciaException` durante el uso aparezca en un diálogo en lugar de cerrar el programa. Al cerrar no guarda nada: ya está todo en MySQL. |
 | `vistas/PanelTablero` | "Qué hacer" en el albergue elegido (alertas con su acción), semáforo compacto, red de albergues con filtros, fila de recursos, personas e inventario. |
 | `vistas/PanelDamnificados` | Ingreso con vista previa de la prioridad, derivación, salida voluntaria y ubicación por DNI con verificación post-atención. |
-| `vistas/PanelRecursos` | Registro y modificación de lotes; reparto con resumen, confirmación y opción de deshacer. |
-| `vistas/PanelHistorial` | Historial de entregas con búsqueda, conexión actual, **Recargar desde MySQL** y **Reporte por albergue** (calculado por `sp_reporte_albergue` y `sp_stock_vigente`). |
+| `vistas/PanelRecursos` | Registro y modificación de lotes con nombre sugerido según el tipo y calendario desplegable para vencimientos; reparto con duración de cobertura, cola de pendientes y próxima fecha, resumen, confirmación y opción de deshacer. |
+| `vistas/PanelHistorial` | Historial de entregas con búsqueda y próxima fecha de entrega, conexión actual, **Recargar desde MySQL** y **Reporte por albergue** (calculado por `sp_reporte_albergue` y `sp_stock_vigente`). |
 | `vistas/Encabezado` | Estado de toda la red en una línea y fecha. |
 | `vistas/Contexto` | Albergue en foco compartido por las cuatro secciones y navegación entre ellas. |
 | `tema/Tema` | Paleta "grafito sobrio" (el único color es el del estado), tipografía y estilo Nimbus. |
@@ -268,7 +270,8 @@ incluso si ocurre una excepción: no quedan conexiones colgadas.
 
 ## 5. Modelo de base de datos
 
-Base: **`shelter4casualties`** (MySQL 8, `utf8mb4`). Script: `database.sql`.
+Base: **`shelter4casualties`** (MySQL 8, `utf8mb4`). Usa `database.sql` solo para instalaciones nuevas o para
+reiniciar datos de prueba; las bases existentes se actualizan con `database_migracion.sql`.
 
 ### 5.1 Diagrama entidad-relación
 
@@ -338,6 +341,7 @@ erDiagram
         VARCHAR recurso
         VARCHAR unidad
         DECIMAL cantidad
+        INT dias_cobertura
         DATETIME fecha_hora
     }
 ```
@@ -352,7 +356,7 @@ erDiagram
 | `damnificado_menor` | Datos del tutor | PK y FK `id_damnificado → damnificado` (`ON UPDATE CASCADE`, `ON DELETE CASCADE`). CHECK del DNI del tutor. |
 | `damnificado_vulnerable` | Condición, gestación, enfermedad crónica y verificación post-atención | PK y FK `id_damnificado → damnificado` (`ON UPDATE CASCADE`, `ON DELETE CASCADE`). |
 | `recurso` | Lotes de inventario | PK `id` (AUTO_INCREMENT). FK `id_albergue → albergue` (`ON DELETE CASCADE`), FK `codigo_tipo → tipo_recurso`. CHECK cantidad ≥ 0. Índice por albergue y tipo. |
-| `registro_asignacion` | Constancias de entrega (RNF-06) | PK `id` (AUTO_INCREMENT). FK `id_albergue → albergue`. CHECK cantidad > 0. `id_damnificado` **no** es FK a propósito: la constancia es histórica y debe sobrevivir a la salida o el traslado de la persona. |
+| `registro_asignacion` | Constancias de entrega (RNF-06) | PK `id` (AUTO_INCREMENT). FK `id_albergue → albergue`. CHECK cantidad y días de cobertura > 0. `id_damnificado` **no** es FK a propósito: la constancia es histórica y debe sobrevivir a la salida o el traslado de la persona. |
 
 **Normalización.** La herencia `Damnificado` → `General` / `Menor` / `Vulnerable` se guarda como "una tabla por
 subclase": los datos comunes en `damnificado` y los propios de cada subtipo en su tabla hija (relación 1 a 1).
@@ -465,14 +469,27 @@ java -version
 
 > Verifica que el servicio esté encendido: en Windows, `Servicios` → **MySQL80** → *En ejecución*.
 
-### Paso 3. Crear la base de datos con `database.sql`
+### Paso 3. Preparar la base de datos
 
-1. Abre **MySQL Workbench** y entra a tu conexión local (`root@localhost:3306`).
-2. Menú **File → Open SQL Script…** y elige `database.sql` de la carpeta del proyecto.
-3. Ejecuta **todo** el script con el rayo ⚡ (*Execute*), **sin** seleccionar texto.
-4. En el panel *Schemas*, pulsa el botón de refrescar: aparece **`shelter4casualties`** con 7 tablas y 9
-   procedimientos almacenados.
-5. Comprobación opcional en una pestaña nueva:
+Elige **una sola** de estas rutas en **MySQL Workbench**:
+
+#### Base nueva o reinstalación de datos de prueba
+
+1. Abre `database.sql` y ejecuta el script completo con el rayo ⚡.
+2. Aparece `shelter4casualties` con las tablas, procedimientos y datos de prueba.
+
+> ⚠️ `database.sql` elimina y vuelve a crear las tablas: borra todos los datos existentes. Úsalo solo para una
+> instalación nueva o cuando quieras reiniciar los datos de prueba.
+
+#### Base existente cuyos datos quieres conservar
+
+1. Abre `database_migracion.sql` y ejecuta el script completo con el rayo ⚡.
+2. La migración idempotente agrega la cobertura, actualiza `sp_insertar_albergue` y `sp_listar_historial`, y
+   registra los tipos de recurso que falten con stock cero; conserva las existencias y demás datos actuales.
+
+> **No ejecutes `database.sql` sobre esta base.** El bootstrap es destructivo; la migración es la ruta de actualización.
+
+Comprobación opcional en una pestaña nueva:
 
 ```sql
 USE shelter4casualties;
@@ -480,9 +497,6 @@ SELECT * FROM albergue;
 CALL sp_reporte_albergue('A1', @o, @c, @e, @t);
 SELECT @o AS ocupados, @c AS capacidad, @e AS entregas, @t AS total_entregado;
 ```
-
-> ⚠️ El script **reinicia los datos** cada vez que se ejecuta (borra y vuelve a crear las tablas). Úsalo para
-> instalar o para volver a los datos de prueba.
 
 ### Paso 4. Configurar usuario y contraseña
 
@@ -571,7 +585,7 @@ El `.jar` debe ejecutarse con la carpeta `lib/` al lado.
 
 ## 8. Pruebas
 
-`test/com/shelter/PruebasShelter.java` contiene **48 pruebas** de la lógica de negocio (prioridades,
+`test/com/shelter/PruebasShelter.java` contiene **52 pruebas** de la lógica de negocio (prioridades,
 validaciones, semáforo, Sphere, reparto, deshacer, derivación, reconstrucción del estado como lo hace la carga
 desde MySQL...). No necesitan MySQL ni librerías externas:
 
@@ -602,7 +616,7 @@ El programa termina con código 1 si alguna prueba falla.
 | "No se pudo conectar con MySQL" | El servicio MySQL está apagado, o el puerto o la dirección son otros | Inicia el servicio **MySQL80**; revisa `db.url` |
 | "MySQL rechazó el usuario o la contraseña" | Credenciales incorrectas | Revisa `db.usuario` y `db.clave` en `db.properties` |
 | "La base de datos no existe" | No se ejecutó el script | Paso 3 |
-| "Faltan tablas o procedimientos" | El script se ejecutó incompleto | Ejecuta `database.sql` completo con el rayo ⚡ (sin seleccionar texto) |
+| "Faltan tablas o procedimientos" | Instalación nueva incompleta, o falta aplicar la actualización | Instalación nueva: completa `database.sql`; base existente: ejecuta `database_migracion.sql` para conservar datos |
 | "Public Key Retrieval is not allowed" | Configuración de autenticación de MySQL 8 | La URL ya incluye `allowPublicKeyRetrieval=true`; si cambiaste `db.url` a mano, conserva los parámetros |
 | Error 1064 al ejecutar el script | Se ejecutó solo una parte, o el cliente no entiende `DELIMITER` | Ejecuta el archivo completo desde MySQL Workbench |
 | "Ya existe un registro con esos datos" | DNI o ID repetido | Usa otro DNI o ID |

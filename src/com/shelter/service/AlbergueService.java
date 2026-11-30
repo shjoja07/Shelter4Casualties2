@@ -398,18 +398,14 @@ public class AlbergueService {
         List<Alerta> alertas = new ArrayList<>();
         LocalDate hoy = LocalDate.now();
 
-        if (albergue.getOcupacionActual() > 0) {
-            for (TipoRecurso tipo : TipoRecurso.values()) {
-                // Un recurso crítico ausente también es una carencia; no se confunde
-                // "sin registro" con "sin necesidad". El AGUA se omite aquí porque ya la evalúa
-                // validarMinimosSphere en litros por persona (sin agua => alerta ROJA de Sphere).
-                // Antes se recalculaban todas las alertas Sphere dentro del bucle para llegar al
-                // mismo resultado.
-                if (tipo.esCritico() && tipo != TipoRecurso.AGUA && !albergue.tieneRecursoDisponible(tipo)) {
-                    alertas.add(new Alerta(NivelSemaforo.ROJO, "RECURSO_FALTANTE",
-                            "Sin stock vigente de " + tipo.name().toLowerCase(Locale.ROOT)
-                                    + ", un recurso crítico.", tipo));
-                }
+        for (TipoRecurso tipo : TipoRecurso.values()) {
+            // Una carencia crítica siempre es roja, incluso si aún no hay ocupantes.
+            // Para albergues ocupados, la alerta Sphere del agua ya describe la misma carencia.
+            if (tipo.esCritico() && !albergue.tieneRecursoDisponible(tipo)
+                    && (tipo != TipoRecurso.AGUA || albergue.getOcupacionActual() == 0)) {
+                alertas.add(new Alerta(NivelSemaforo.ROJO, "RECURSO_FALTANTE",
+                        "Sin stock vigente de " + tipo.name().toLowerCase(Locale.ROOT)
+                                + ", un recurso crítico.", tipo));
             }
         }
         for (Recurso r : albergue.getRecursos()) {

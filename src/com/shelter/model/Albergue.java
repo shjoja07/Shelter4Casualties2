@@ -35,7 +35,7 @@ public class Albergue {
     private final List<Damnificado> damnificados = new ArrayList<>();
     private final List<Recurso> recursos = new ArrayList<>();
     private int siguienteNumeroDamnificado = 1;
-    private NivelSemaforo estadoSemaforo = NivelSemaforo.VERDE;
+    private NivelSemaforo estadoSemaforo = NivelSemaforo.ROJO;
 
     // Constructor original (4 parámetros): se conserva. Sin área ni tipo de infraestructura.
     public Albergue(String id, String nombre, String distrito, int capacidadMaxima) {
@@ -65,6 +65,10 @@ public class Albergue {
         this.capacidadMaxima = capacidadMaxima;
         this.areaM2 = areaM2;
         this.prefijo = calcularPrefijo(this.nombre);
+        for (TipoRecurso tipo : TipoRecurso.values()) {
+            recursos.add(new Recurso(tipo, tipo.getNombreInventarioInicial(),
+                    tipo.getUnidadInventarioInicial(), 0, null));
+        }
     }
 
     // ------------------------------------------------------------------
@@ -242,6 +246,8 @@ public class Albergue {
         if (guardado == null || guardado.getId() <= 0) {
             throw new IllegalArgumentException("Solo se incorporan lotes que ya tienen id en la base de datos.");
         }
+        recursos.removeIf(r -> r.getId() == 0 && r.getTipo() == guardado.getTipo()
+                && r.getCantidadDisponible() == 0);
         recursos.add(guardado);
     }
 

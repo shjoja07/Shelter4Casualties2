@@ -484,14 +484,23 @@ public class Main{
             System.out.println("No se puede repartir este recurso porque esta VENCIDO.");
             return;
         }
+        if (controller.pendientesPorRepartir(albergue, recursoElegido, LocalDate.now()).isEmpty()) {
+            LocalDate proxima = controller.proximaFechaEntrega(albergue, recursoElegido, LocalDate.now());
+            System.out.println("No hay personas pendientes para este recurso hoy."
+                    + (proxima == null ? "" : " Proxima ronda: " + proxima + "."));
+            return;
+        }
 
+        int diasCobertura = leerEnteroEnRango("Dias de cobertura de la entrega (minimo 1): ", 1, 3650);
         double cantRepartir = leerDecimalPositivo("Cantidad total maxima a distribuir (Stock actual: "
                 + recursoElegido.getCantidadDisponible() + " " + recursoElegido.getUnidad() + "): ");
-        double sugerida = controller.cantidadSugerida(recursoElegido);
+        double sugerida = controller.cantidadSugerida(recursoElegido)
+                * (recursoElegido.getTipo() == TipoRecurso.AGUA ? diasCobertura : 1);
         double porPersona = leerDecimalPositivoConDefecto("Cantidad por persona [Enter = " + sugerida + "]: ", sugerida);
 
         try {
-            List<RegistroAsignacion> entregas = controller.repartir(albergue, recursoElegido, cantRepartir, porPersona);
+            List<RegistroAsignacion> entregas = controller.repartir(albergue, recursoElegido, cantRepartir, porPersona,
+                    diasCobertura);
             System.out.println("\n Se realizaron " + entregas.size() + " entregas por orden de prioridad:");
             entregas.forEach(e -> System.out.println("  -> " + e));
             if (recursoElegido.getTipo() == TipoRecurso.MEDICINA && entregas.isEmpty()) {

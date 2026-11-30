@@ -19,7 +19,7 @@ import java.util.Map;
 /**
  * Reparto de recursos escasos entre los damnificados de un albergue (RF-04).
  *
- * Cada entrega es min(cantidad por persona, cantidad restante, stock), asi que no falla ni deja stock negativo.
+ * Solo se planifican raciones completas; el sobrante insuficiente para otra persona se conserva en stock.
  *  - El orden es (1) nivel de prioridad, (2) quien lleva más tiempo sin recibir ese recurso.
  *    Las fechas se obtienen del historial guardado en MySQL.
  *  - La MEDICINA solo se reparte a quien la necesita.
@@ -31,9 +31,6 @@ public class AsignacionRecurso {
 
     /** Cantidad por persona para recursos que no tienen una referencia Sphere. */
     public static final double CANTIDAD_POR_PERSONA_DEFECTO = 1.0;
-    // Tolerancia para comparar decimales (los double acumulan errores diminutos).
-    private static final double EPSILON = 1e-9;
-
     private final AlbergueService albergueService;
 
     //Uso de listas
@@ -87,25 +84,33 @@ public class AsignacionRecurso {
 
     // RF-04: Asignar recursos (cantidad por persona sugerida según el tipo de recurso)
     public List<RegistroAsignacion> asignar(Albergue albergue, Recurso recurso, double cantidadTotalADistribuir) {
-        return asignar(albergue, recurso, cantidadTotalADistribuir, cantidadSugeridaPorPersona(recurso));
+        return asignar(albergue, recurso, cantidadTotalADistribuir, cantidadSugeridaPorPersona(recurso), 1);
     }
 
     /**
-     * RF-04: reparte hasta cantidadTotalADistribuir del recurso, entregando como máximo
-     * cantidadPorPersona a cada damnificado, en orden de prioridad, y sin pasar del stock.
+     * RF-04: reparte hasta cantidadTotalADistribuir del recurso, entregando una ración completa
+     * cantidadPorPersona a cada damnificado elegible, en orden de prioridad y sin pasar del stock.
      *
      * @throws IllegalArgumentException si los datos no son válidos (recurso ajeno, vencido, cantidades <= 0)
      */
     public List<RegistroAsignacion> asignar(Albergue albergue, Recurso recurso,
                                             double cantidadTotalADistribuir, double cantidadPorPersona) {
-        List<EntregaPlanificada> plan = previsualizar(albergue, recurso, cantidadTotalADistribuir, cantidadPorPersona);
+        return asignar(albergue, recurso, cantidadTotalADistribuir, cantidadPorPersona, 1);
+    }
+
+    public List<RegistroAsignacion> asignar(Albergue albergue, Recurso recurso,
+                                            double cantidadTotalADistribuir, double cantidadPorPersona,
+                                            int diasCobertura) {
+        List<EntregaPlanificada> plan = previsualizar(albergue, recurso, cantidadTotalADistribuir,
+                cantidadPorPersona, diasCobertura);
         List<RegistroAsignacion> registrosNuevos = new ArrayList<>();
+        LocalDateTime fechaEntrega = LocalDateTime.now();
         for (EntregaPlanificada e : plan) {
             recurso.descontar(e.cantidad()); // el plan nunca supera el stock: no puede fallar
             // Constancia de entrega (RNF-06: marca de tiempo)
             RegistroAsignacion registro = new RegistroAsignacion(albergue.getId(), e.damnificado().getId(),
                     e.damnificado().getDni(), e.damnificado().getNombreCompleto(),
-                    recurso.getNombre(), recurso.getUnidad(), e.cantidad());
+                    recurso.getNombre(), recurso.getUnidad(), e.cantidad(), fechaEntrega, diasCobertura);
             this.historial.add(registro);
             registrosNuevos.add(registro);
         }
@@ -126,11 +131,20 @@ public class AsignacionRecurso {
      */
     public List<EntregaPlanificada> previsualizar(Albergue albergue, Recurso recurso,
                                                   double cantidadTotalADistribuir, double cantidadPorPersona) {
+        return previsualizar(albergue, recurso, cantidadTotalADistribuir, cantidadPorPersona, 1);
+    }
+
+    public List<EntregaPlanificada> previsualizar(Albergue albergue, Recurso recurso,
+                                                  double cantidadTotalADistribuir, double cantidadPorPersona,
+                                                  int diasCobertura) {
         if (albergue == null || recurso == null) {
             throw new IllegalArgumentException("Debe indicar el albergue y el recurso a repartir.");
         }
         validarCantidad(cantidadTotalADistribuir, "La cantidad a distribuir");
         validarCantidad(cantidadPorPersona, "La cantidad por persona");
+        if (diasCobertura <= 0) {
+            throw new IllegalArgumentException("La cobertura debe ser de al menos un día.");
+        }
         if (!albergue.getRecursos().contains(recurso)) {
             throw new IllegalArgumentException("El recurso no pertenece al inventario de este albergue.");
         }
@@ -141,21 +155,67 @@ public class AsignacionRecurso {
         double restante = cantidadTotalADistribuir;
         double stock = recurso.getCantidadDisponible();
         // Lista ya ordenada por prioridad (y por tiempo desde la última entrega de ese recurso)
-        for (Damnificado d : calcularOrdenPrioridad(albergue, recurso)) {
-            if (restante <= EPSILON || stock <= EPSILON) {
+        for (Damnificado d : pendientesPorRepartir(albergue, recurso, LocalDate.now())) {
+            if (restante < cantidadPorPersona || stock < cantidadPorPersona) {
                 break;
             }
             // La medicina solo es para quien la necesita
             if (recurso.getTipo() == TipoRecurso.MEDICINA && !d.necesitaMedicina()) {
                 continue;
             }
-            // La entrega nunca supera lo que queda por repartir NI el stock real
-            double cantidad = Math.min(cantidadPorPersona, Math.min(restante, stock));
+            // Una persona solo queda cubierta si recibe la ración completa configurada.
+            double cantidad = cantidadPorPersona;
             plan.add(new EntregaPlanificada(d, cantidad));
             restante -= cantidad;
             stock -= cantidad;
         }
         return plan;
+    }
+
+    /**
+     * Personas sin una entrega vigente del recurso. La duración queda registrada en cada constancia;
+     * al vencer, vuelven automáticamente a la cola del siguiente reparto.
+     */
+    public List<Damnificado> pendientesPorRepartir(Albergue albergue, Recurso recurso, LocalDate fechaReferencia) {
+        if (albergue == null || recurso == null || fechaReferencia == null) {
+            throw new IllegalArgumentException("Debe indicar albergue, recurso y fecha de consulta.");
+        }
+        Map<String, RegistroAsignacion> ultimaEntrega = ultimasAsignaciones(albergue, recurso);
+        List<Damnificado> pendientes = new ArrayList<>();
+        for (Damnificado d : calcularOrdenPrioridad(albergue, recurso)) {
+            RegistroAsignacion ultima = ultimaEntrega.get(d.getId());
+            if ((recurso.getTipo() != TipoRecurso.MEDICINA || d.necesitaMedicina())
+                    && (ultima == null || ultima.estaPendiente(fechaReferencia))) {
+                pendientes.add(d);
+            }
+        }
+        return pendientes;
+    }
+
+    public LocalDate proximaFechaEntrega(Albergue albergue, Recurso recurso, LocalDate fechaReferencia) {
+        List<Damnificado> pendientes = pendientesPorRepartir(albergue, recurso, fechaReferencia);
+        if (!pendientes.isEmpty()) {
+            return fechaReferencia;
+        }
+        Map<String, RegistroAsignacion> ultimaEntrega = ultimasAsignaciones(albergue, recurso);
+        return calcularOrdenPrioridad(albergue, recurso).stream()
+                .filter(d -> recurso.getTipo() != TipoRecurso.MEDICINA || d.necesitaMedicina())
+                .map(d -> ultimaEntrega.get(d.getId()))
+                .filter(r -> r != null)
+                .map(RegistroAsignacion::getProximaEntrega)
+                .min(LocalDate::compareTo).orElse(null);
+    }
+
+    private Map<String, RegistroAsignacion> ultimasAsignaciones(Albergue albergue, Recurso recurso) {
+        Map<String, RegistroAsignacion> ultimaEntrega = new HashMap<>();
+        for (RegistroAsignacion r : historial) {
+            if (r.getIdAlbergue().equalsIgnoreCase(albergue.getId())
+                    && r.getRecurso().equalsIgnoreCase(recurso.getNombre())) {
+                ultimaEntrega.merge(r.getIdDamnificado(), r,
+                        (a, b) -> a.getFechaHora().isAfter(b.getFechaHora()) ? a : b);
+            }
+        }
+        return ultimaEntrega;
     }
 
     // ----- Deshacer el último reparto -----

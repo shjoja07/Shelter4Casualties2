@@ -21,6 +21,7 @@ import javax.swing.DefaultListModel;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JList;
+import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTable;
@@ -42,7 +43,7 @@ import java.util.List;
  *
  * Harden: el reparto ya no se ejecuta con un solo clic. Primero se muestra exactamente qué se
  * entregará y cuánto quedará, y después de ejecutarlo se puede deshacer. Las fechas se eligen
- * con un selector en lugar de escribirlas.
+ * con un calendario desplegable para navegar por mes y año.
  */
 public class PanelRecursos extends JPanel {
 
@@ -67,6 +68,9 @@ public class PanelRecursos extends JPanel {
     private final JComboBox<Recurso> cmbRecurso = new JComboBox<>();
     private final JTextField txtTotal = Formularios.campo("30");
     private final JTextField txtPorPersona = Formularios.campo("15");
+    private final JTextField txtDiasCobertura = Formularios.campo("1");
+    private final JLabel lblCobertura = new JLabel();
+    private String ultimaSugerencia;
     private final DefaultListModel<Damnificado> modeloCola = new DefaultListModel<>();
     private final JTextArea txtResultado = new JTextArea();
     private final Formularios.AvisoEnLinea avisoReparto = new Formularios.AvisoEnLinea();
@@ -91,7 +95,10 @@ public class PanelRecursos extends JPanel {
     // =========================================================
 
     private JPanel construirInventario() {
-        cmbTipo.addActionListener(e -> actualizarUnidad());
+        cmbTipo.addActionListener(e -> {
+            actualizarUnidad();
+            actualizarNombre();
+        });
         cmbAlbergueInventario.addActionListener(e -> {
             if (!refrescando) {
                 recordarAlbergue(cmbAlbergueInventario);
@@ -154,6 +161,13 @@ public class PanelRecursos extends JPanel {
         }
         txtUnidad.setEnabled(!esAgua);
         txtUnidad.setToolTipText(esAgua ? "El agua se registra en litros para compararla con el mínimo Sphere" : null);
+    }
+
+    private void actualizarNombre() {
+        TipoRecurso tipo = (TipoRecurso) cmbTipo.getSelectedItem();
+        if (tipo != null) {
+            txtNombre.setText(tipo.getNombreInventarioInicial());
+        }
     }
 
     private void registrarLote() {
@@ -245,7 +259,8 @@ public class PanelRecursos extends JPanel {
                 // Solo al elegir otro recurso se sugiere la cantidad: un refresco no pisa lo escrito
                 Recurso r = (Recurso) cmbRecurso.getSelectedItem();
                 if (r != null) {
-                    txtPorPersona.setText(Formatos.numero(controller.cantidadSugerida(r)));
+                    ultimaSugerencia = null;
+                    actualizarSugerenciaPorCobertura(r);
                 }
                 actualizarCola();
             }
@@ -258,11 +273,14 @@ public class PanelRecursos extends JPanel {
                 .fila("Recurso", cmbRecurso)
                 .fila("Cantidad total a repartir", txtTotal)
                 .fila("Cantidad por persona", txtPorPersona)
-                .completa(Formularios.nota("Agua: 15 L por persona (mínimo Sphere). La medicina solo se entrega a quien "
-                        + "la necesita: atención médica, gestantes y enfermedades crónicas."));
+                .fila("Días de cobertura", txtDiasCobertura)
+                .completa(Formularios.nota("Al vencer la cobertura, la persona vuelve a aparecer como pendiente. "
+                        + "Agua: 15 L/persona/día como referencia Sphere. La medicina solo se entrega a quien la necesita."));
+        lblCobertura.setForeground(Tema.TEXTO_SUAVE);
+        form.completa(lblCobertura);
 
         JList<Damnificado> cola = Renderizadores.lista(modeloCola, new Renderizadores.DamnificadoLista(true),
-                () -> "No hay personas alojadas en este albergue: no hay a quién repartir.");
+                () -> "No hay personas pendientes: aún tienen cobertura vigente o no hay ocupantes.");
 
         txtResultado.setEditable(false);
         txtResultado.setLineWrap(true);
@@ -326,8 +344,11 @@ public class PanelRecursos extends JPanel {
             refrescando = antes;
         }
         Recurso r = (Recurso) cmbRecurso.getSelectedItem();
-        if (!antes && r != null) {
-            txtPorPersona.setText(Formatos.numero(controller.cantidadSugerida(r)));
+        if (r != null) {
+            if (!antes) {
+                ultimaSugerencia = null;
+            }
+            actualizarSugerenciaPorCobertura(r);
         }
         actualizarCola();
     }
@@ -335,8 +356,22 @@ public class PanelRecursos extends JPanel {
     private void actualizarCola() {
         modeloCola.clear();
         Albergue a = (Albergue) cmbAlbergueReparto.getSelectedItem();
+        Recurso recurso = (Recurso) cmbRecurso.getSelectedItem();
+        if (a != null && recurso != null) {
+            int pendientes = controller.pendientesPorRepartir(a, recurso, LocalDate.now()).size();
+            LocalDate proxima = controller.proximaFechaEntrega(a, recurso, LocalDate.now());
+            lblCobertura.setText(pendientes + " de " + a.getOcupacionActual()
+                    + " personas pendientes hoy para " + recurso.getNombre()
+                    + (proxima == null ? "."
+                    : "; próxima ronda: " + proxima
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + "."));
+        } else {
+            lblCobertura.setText("");
+        }
         if (a != null) {
-            controller.ordenPrioridad(a, (Recurso) cmbRecurso.getSelectedItem()).forEach(modeloCola::addElement);
+            if (recurso != null) {
+                controller.pendientesPorRepartir(a, recurso, LocalDate.now()).forEach(modeloCola::addElement);
+            }
         }
     }
 
@@ -349,13 +384,26 @@ public class PanelRecursos extends JPanel {
                 throw new Formularios.EntradaInvalida("Este albergue no tiene recursos para repartir. "
                         + "Registra un lote a la izquierda.", cmbRecurso);
             }
+            actualizarSugerenciaPorCobertura(recurso);
             double total = Formularios.decimal(txtTotal, "La cantidad total", false);
             double porPersona = Formularios.decimal(txtPorPersona, "La cantidad por persona", false);
-            List<EntregaPlanificada> plan = controller.previsualizarReparto(albergue, recurso, total, porPersona);
+            int diasCobertura;
+            try {
+                diasCobertura = Integer.parseInt(txtDiasCobertura.getText().trim());
+            } catch (NumberFormatException ex) {
+                throw new Formularios.EntradaInvalida("Los días de cobertura deben ser un número entero positivo.",
+                        txtDiasCobertura);
+            }
+
+            if (diasCobertura <= 0) {
+                throw new Formularios.EntradaInvalida("Los días de cobertura deben ser un número entero positivo.",
+                        txtDiasCobertura);
+            }
+            List<EntregaPlanificada> plan = controller.previsualizarReparto(albergue, recurso, total, porPersona,
+                    diasCobertura);
             if (plan.isEmpty()) {
-                avisoReparto.error(recurso.getTipo() == TipoRecurso.MEDICINA
-                        ? "Nadie en este albergue necesita medicina: no hay a quién entregarla."
-                        : "No hay personas alojadas o el stock está en cero.", cmbRecurso);
+                avisoReparto.error("No hay entregas pendientes: la cobertura puede seguir vigente, "
+                        + "no hay personas elegibles o el stock está en cero.", cmbRecurso);
                 return;
             }
             double aEntregar = plan.stream().mapToDouble(EntregaPlanificada::cantidad).sum();
@@ -369,7 +417,8 @@ public class PanelRecursos extends JPanel {
                         .append(" · ").append(Formatos.cantidad(e.cantidad(), unidad)).append('\n');
             }
             resumen.append("\nQuedarán ").append(Formatos.cantidad(recurso.getCantidadDisponible() - aEntregar, unidad))
-                    .append(" en el inventario.");
+                    .append(" en el inventario.\nLa cobertura de esta entrega será de ")
+                    .append(diasCobertura).append(diasCobertura == 1 ? " día." : " días.");
             if (aEntregar + 1e-9 < total) {
                 resumen.append("\nPediste repartir ").append(Formatos.cantidad(total, unidad))
                         .append(", pero solo alcanza para lo indicado arriba.");
@@ -377,22 +426,43 @@ public class PanelRecursos extends JPanel {
             if (!Formularios.confirmar(this, "Confirmar reparto", resumen.toString())) {
                 return;
             }
-            List<RegistroAsignacion> entregas = controller.repartir(albergue, recurso, total, porPersona);
+            List<RegistroAsignacion> entregas = controller.repartir(albergue, recurso, total, porPersona,
+                    diasCobertura);
             StringBuilder sb = new StringBuilder(entregas.size() + (entregas.size() == 1 ? " entrega" : " entregas")
                     + " de " + recurso.getNombre() + ":\n");
             for (RegistroAsignacion r : entregas) {
                 sb.append("→ ").append(r.getIdDamnificado()).append("  ").append(r.getNombreDamnificado())
-                        .append(" · ").append(Formatos.cantidad(r.getCantidad(), r.getUnidad())).append('\n');
+                        .append(" · ").append(Formatos.cantidad(r.getCantidad(), r.getUnidad()))
+                        .append(" · próxima entrega desde ")
+                        .append(r.getProximaEntrega().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))
+                        .append('\n');
             }
             sb.append("\nQuedan ").append(Formatos.cantidad(recurso.getCantidadDisponible(), recurso.getUnidad())).append('.');
             txtResultado.setText(sb.toString());
             txtResultado.setCaretPosition(0);
+            actualizarCola();
             avisoReparto.exito("Reparto registrado. Si fue un error, puedes deshacerlo.");
         } catch (Formularios.EntradaInvalida ex) {
             avisoReparto.error(ex);
         } catch (IllegalArgumentException ex) {
             avisoReparto.error(ex.getMessage(), null);
         }
+    }
+
+    private void actualizarSugerenciaPorCobertura(Recurso recurso) {
+        int dias;
+        try {
+            dias = Math.max(1, Integer.parseInt(txtDiasCobertura.getText().trim()));
+        } catch (NumberFormatException ex) {
+            dias = 1;
+        }
+        double sugerencia = controller.cantidadSugerida(recurso)
+                * (recurso.getTipo() == TipoRecurso.AGUA ? dias : 1);
+        String nuevaSugerencia = Formatos.numero(sugerencia);
+        if (ultimaSugerencia == null || txtPorPersona.getText().trim().equals(ultimaSugerencia)) {
+            txtPorPersona.setText(nuevaSugerencia);
+        }
+        ultimaSugerencia = nuevaSugerencia;
     }
 
     private void deshacerReparto() {
@@ -450,7 +520,7 @@ public class PanelRecursos extends JPanel {
         alMostrar();
         if (tipo != null) {
             cmbTipo.setSelectedItem(tipo);
-            txtNombre.setText(Tema.paleta(tipo).nombre());
+            actualizarNombre();
         }
         avisoLote.limpiar();
         txtCantidad.setText("");

@@ -132,11 +132,13 @@ CREATE TABLE registro_asignacion (
     recurso             VARCHAR(80)     NOT NULL,
     unidad              VARCHAR(20)     NOT NULL,
     cantidad            DECIMAL(12, 3)  NOT NULL,
+    dias_cobertura      INT             NOT NULL DEFAULT 1,
     fecha_hora          DATETIME(3)     NOT NULL,
     CONSTRAINT pk_registro_asignacion PRIMARY KEY (id),
     CONSTRAINT fk_registro_albergue FOREIGN KEY (id_albergue) REFERENCES albergue (id)
         ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT ck_registro_cantidad CHECK (cantidad > 0),
+    CONSTRAINT ck_registro_cobertura CHECK (dias_cobertura > 0),
     INDEX ix_registro_albergue_recurso (id_albergue, recurso),
     INDEX ix_registro_damnificado (id_damnificado)
 ) ENGINE = InnoDB;
@@ -180,11 +182,27 @@ CREATE PROCEDURE sp_insertar_albergue(
     IN p_area        DECIMAL(10, 2)
 )
 BEGIN
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    START TRANSACTION;
     IF EXISTS (SELECT 1 FROM albergue WHERE id = p_id) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Ya existe un albergue con ese ID.';
     END IF;
     INSERT INTO albergue (id, nombre, distrito, tipo_infraestructura, capacidad_maxima, area_m2)
     VALUES (p_id, p_nombre, p_distrito, p_tipo, p_capacidad, p_area);
+
+    -- Todo albergue empieza con el catálogo completo, aunque todavía no tenga stock.
+    INSERT INTO recurso (id_albergue, codigo_tipo, nombre, unidad, cantidad_disponible)
+    VALUES (p_id, 'AGUA', 'Agua potable', 'litros', 0),
+           (p_id, 'ALIMENTO', 'Alimento', 'unidades', 0),
+           (p_id, 'MEDICINA', 'Medicina', 'unidades', 0),
+           (p_id, 'ABRIGO', 'Abrigo', 'unidades', 0),
+           (p_id, 'HIGIENE', 'Higiene', 'unidades', 0);
+    COMMIT;
 END$$
 
 -- ---------------------------------------------------------------------------------
@@ -315,7 +333,8 @@ END$$
 -- ---------------------------------------------------------------------------------
 CREATE PROCEDURE sp_listar_historial()
 BEGIN
-    SELECT id, id_albergue, id_damnificado, dni, nombre_damnificado, recurso, unidad, cantidad, fecha_hora
+    SELECT id, id_albergue, id_damnificado, dni, nombre_damnificado, recurso, unidad, cantidad,
+           fecha_hora, dias_cobertura
     FROM registro_asignacion
     ORDER BY fecha_hora, id;
 END$$
@@ -390,13 +409,16 @@ CALL sp_insertar_damnificado('REFNO-00002', 'A2', 'VULNERABLE', '08123456', 'Jor
                              NULL, NULL, NULL, 'Diabetes tipo 2', FALSE, TRUE, FALSE, FALSE, 3);
 
 INSERT INTO recurso (id_albergue, codigo_tipo, nombre, unidad, cantidad_disponible, fecha_vencimiento) VALUES
-    ('A1', 'AGUA', 'Agua potable', 'litros', 40.000, NULL),
     ('A2', 'ALIMENTO', 'Arroz', 'kg', 25.000, NULL),
     ('A2', 'MEDICINA', 'Metformina 850 mg', 'tabletas', 60.000, '2027-06-30'),
     ('A3', 'MEDICINA', 'Paracetamol 500 mg', 'tabletas', 100.000, NULL),
     ('A3', 'ALIMENTO', 'Leche evaporada', 'latas', 50.000, '2027-03-31'),
-    ('A4', 'AGUA', 'Agua potable', 'litros', 100.000, '2027-12-31'),
     ('A4', 'ABRIGO', 'Frazadas', 'unidades', 30.000, NULL);
+
+UPDATE recurso SET cantidad_disponible = 40.000
+WHERE id_albergue = 'A1' AND codigo_tipo = 'AGUA' AND nombre = 'Agua potable';
+UPDATE recurso SET cantidad_disponible = 100.000, fecha_vencimiento = '2027-12-31'
+WHERE id_albergue = 'A4' AND codigo_tipo = 'AGUA' AND nombre = 'Agua potable';
 
 INSERT INTO registro_asignacion (id_albergue, id_damnificado, dni, nombre_damnificado, recurso, unidad,
                                  cantidad, fecha_hora) VALUES

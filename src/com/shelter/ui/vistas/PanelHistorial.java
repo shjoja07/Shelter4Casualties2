@@ -151,7 +151,7 @@ public class PanelHistorial extends JPanel {
     private static final class ModeloHistorial extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
         private static final String[] COLUMNAS = {"Fecha y hora", "Albergue", "Código", "DNI", "Damnificado",
-                "Recurso", "Cantidad"};
+                "Recurso", "Cantidad", "Próxima entrega"};
         private transient List<RegistroAsignacion> datos = List.of();
 
         void setDatos(List<RegistroAsignacion> nuevos) {
@@ -173,7 +173,8 @@ public class PanelHistorial extends JPanel {
                 case 3 -> r.getDni();
                 case 4 -> r.getNombreDamnificado();
                 case 5 -> r.getRecurso();
-                default -> com.shelter.ui.componentes.Formatos.cantidad(r.getCantidad(), r.getUnidad());
+                case 6 -> com.shelter.ui.componentes.Formatos.cantidad(r.getCantidad(), r.getUnidad());
+                default -> r.getProximaEntrega().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
             };
         }
     }

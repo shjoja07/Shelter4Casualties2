@@ -36,7 +36,8 @@ public class RegistroAsignacionDAO {
                         rs.getString("recurso"),
                         rs.getString("unidad"),
                         rs.getBigDecimal("cantidad").doubleValue(),
-                        rs.getTimestamp("fecha_hora").toLocalDateTime());
+                        rs.getTimestamp("fecha_hora").toLocalDateTime(),
+                        rs.getInt("dias_cobertura"));
                 r.setId(rs.getLong("id"));
                 historial.add(r);
             }
@@ -54,7 +55,7 @@ public class RegistroAsignacionDAO {
         RecursoDAO.exigirId(lote);
         String sqlStock = "UPDATE recurso SET cantidad_disponible = ? WHERE id = ?";
         String sqlConstancia = "INSERT INTO registro_asignacion (id_albergue, id_damnificado, dni, nombre_damnificado, "
-                + "recurso, unidad, cantidad, fecha_hora) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+                + "recurso, unidad, cantidad, fecha_hora, dias_cobertura) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
         List<Long> idsGenerados = new ArrayList<>();
         try (Connection cn = Conexion.obtener()) {
             cn.setAutoCommit(false);
@@ -72,6 +73,7 @@ public class RegistroAsignacionDAO {
                     psConstancia.setString(6, r.getUnidad());
                     psConstancia.setBigDecimal(7, RecursoDAO.cantidad(r.getCantidad()));
                     psConstancia.setTimestamp(8, Timestamp.valueOf(r.getFechaHora()));
+                    psConstancia.setInt(9, r.getDiasCobertura());
                     psConstancia.executeUpdate();
                     try (ResultSet claves = psConstancia.getGeneratedKeys()) {
                         idsGenerados.add(claves.next() ? claves.getLong(1) : 0L);

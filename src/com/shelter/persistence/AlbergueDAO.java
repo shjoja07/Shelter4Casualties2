@@ -1,9 +1,12 @@
 package com.shelter.persistence;
 
 import com.shelter.model.Albergue;
+import com.shelter.model.Recurso;
+import com.shelter.model.TipoRecurso;
 
 import java.sql.CallableStatement;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -49,15 +52,34 @@ public class AlbergueDAO {
 
     /** Inserta un albergue nuevo (RF-01) mediante sp_insertar_albergue. */
     public void insertar(Albergue a) {
-        try (Connection cn = Conexion.obtener();
-             CallableStatement cs = cn.prepareCall("{CALL sp_insertar_albergue(?, ?, ?, ?, ?, ?)}")) {
-            cs.setString(1, a.getId());
-            cs.setString(2, a.getNombre());
-            cs.setString(3, a.getDistrito());
-            cs.setString(4, a.getTipoInfraestructura());
-            cs.setInt(5, a.getCapacidadMaxima());
-            cs.setDouble(6, a.getAreaM2());
-            cs.execute();
+        try (Connection cn = Conexion.obtener()) {
+            try (CallableStatement cs = cn.prepareCall("{CALL sp_insertar_albergue(?, ?, ?, ?, ?, ?)}")) {
+                cs.setString(1, a.getId());
+                cs.setString(2, a.getNombre());
+                cs.setString(3, a.getDistrito());
+                cs.setString(4, a.getTipoInfraestructura());
+                cs.setInt(5, a.getCapacidadMaxima());
+                cs.setDouble(6, a.getAreaM2());
+                cs.execute();
+            }
+            try (PreparedStatement ps = cn.prepareStatement(
+                    "SELECT id, codigo_tipo FROM recurso WHERE id_albergue = ? AND nombre IN "
+                            + "('Agua potable', 'Alimento', 'Medicina', 'Abrigo', 'Higiene')")) {
+                ps.setString(1, a.getId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        TipoRecurso tipo = TipoRecurso.valueOf(rs.getString("codigo_tipo"));
+                        int id = rs.getInt("id");
+                        for (Recurso recurso : a.getRecursos()) {
+                            if (recurso.getTipo() == tipo
+                                    && recurso.getNombre().equals(tipo.getNombreInventarioInicial())) {
+                                recurso.setId(id);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         } catch (SQLException e) {
             throw Conexion.traducir(e, "guardar el albergue " + a.getId());
         }

@@ -218,7 +218,12 @@ public class ShelterController {
 
     /** RF-04. Reparte y guarda el nuevo stock y las constancias en una sola transacción. */
     public List<RegistroAsignacion> repartir(Albergue albergue, Recurso recurso, double total, double porPersona) {
-        List<RegistroAsignacion> entregas = asignacion.asignar(albergue, recurso, total, porPersona);
+        return repartir(albergue, recurso, total, porPersona, 1);
+    }
+
+    public List<RegistroAsignacion> repartir(Albergue albergue, Recurso recurso, double total, double porPersona,
+                                             int diasCobertura) {
+        List<RegistroAsignacion> entregas = asignacion.asignar(albergue, recurso, total, porPersona, diasCobertura);
         if (entregas.isEmpty()) {
             notificar();
         } else {
@@ -258,6 +263,20 @@ public class ShelterController {
     public List<AsignacionRecurso.EntregaPlanificada> previsualizarReparto(Albergue albergue, Recurso recurso,
                                                                            double total, double porPersona) {
         return asignacion.previsualizar(albergue, recurso, total, porPersona);
+    }
+
+    public List<AsignacionRecurso.EntregaPlanificada> previsualizarReparto(Albergue albergue, Recurso recurso,
+                                                                           double total, double porPersona,
+                                                                           int diasCobertura) {
+        return asignacion.previsualizar(albergue, recurso, total, porPersona, diasCobertura);
+    }
+
+    public List<Damnificado> pendientesPorRepartir(Albergue albergue, Recurso recurso, LocalDate fecha) {
+        return asignacion.pendientesPorRepartir(albergue, recurso, fecha);
+    }
+
+    public LocalDate proximaFechaEntrega(Albergue albergue, Recurso recurso, LocalDate fecha) {
+        return asignacion.proximaFechaEntrega(albergue, recurso, fecha);
     }
 
     public boolean puedeDeshacerReparto() {
