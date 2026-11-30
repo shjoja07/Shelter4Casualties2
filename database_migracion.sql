@@ -27,7 +27,8 @@ DEALLOCATE PREPARE migracion_stmt;
 -- Corrige valores inválidos preexistentes antes de aplicar la restricción.
 UPDATE registro_asignacion
 SET dias_cobertura = 1
-WHERE dias_cobertura IS NULL OR dias_cobertura <= 0;
+WHERE id > 0
+  AND (dias_cobertura IS NULL OR dias_cobertura <= 0);
 
 -- MySQL 8.0.16+ aplica CHECK; se añade solo si aún no está definido.
 SET @agregar_check_cobertura = (
