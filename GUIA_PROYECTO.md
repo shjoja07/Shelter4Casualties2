@@ -44,7 +44,13 @@ El **semáforo** de cada albergue es la gravedad más alta entre: ocupación (am
 agua (menos de 15 L/persona amarillo, menos de 7.5 L rojo), espacio vital (menos de 3.5 m²/persona rojo),
 recursos críticos sin stock vigente (rojo, haya o no ocupantes) y lotes vencidos (amarillo). Todo albergue
 empieza con los cinco tipos de recurso registrados y cantidad cero. Los valores vienen del
-Manual Sphere 2018 (ver `MinimosSphere.md`).
+Manual Sphere 2018 (ver `MinimosSphere.md`). El mosaico de agua muestra por separado los litros totales, los litros
+disponibles por ocupante y los días estimados de cobertura al mínimo diario de 15 L/persona.
+
+Al repartir, el stock se descuenta inmediatamente y cada constancia guarda por cuántos días cubre a la persona.
+Cuando vence esa cobertura, esta vuelve a la cola. El Tablero muestra las rondas vencidas, estima la cantidad
+requerida para una ración sugerida de un día y avisa cuánto reponer si el stock vigente no alcanza. La fecha se
+revisa automáticamente mientras la aplicación está abierta.
 
 La **prioridad** de cada persona (CRÍTICA, ALTA, MEDIA, BAJA) se decide por polimorfismo en las subclases de
 `Damnificado`: atención médica = CRÍTICA; gestante, niño de 5 años o menos o adulto mayor (60+) = ALTA;
@@ -161,7 +167,7 @@ Shelter4Casualties2/
 │       └── componentes/           SemaforoComponente, Tarjeta, TarjetaRecurso, BotonModerno, BarraNivel,
 │                                  FilaAlerta, Formularios, Formatos, Iconos, Renderizadores
 ├── test/com/shelter/
-│   └── PruebasShelter.java        52 pruebas de la lógica (no necesitan MySQL)
+│   └── PruebasShelter.java        54 pruebas de la lógica (no necesitan MySQL)
 ├── GUIA_PROYECTO.md               Esta guía
 ├── README.md                      Resumen e inicio rápido
 ├── Clases.md / CasosDeUso.md      Diagramas UML (Mermaid)
@@ -585,7 +591,7 @@ El `.jar` debe ejecutarse con la carpeta `lib/` al lado.
 
 ## 8. Pruebas
 
-`test/com/shelter/PruebasShelter.java` contiene **52 pruebas** de la lógica de negocio (prioridades,
+`test/com/shelter/PruebasShelter.java` contiene **54 pruebas** de la lógica de negocio (prioridades,
 validaciones, semáforo, Sphere, reparto, deshacer, derivación, reconstrucción del estado como lo hace la carga
 desde MySQL...). No necesitan MySQL ni librerías externas:
 

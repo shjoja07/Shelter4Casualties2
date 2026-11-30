@@ -43,6 +43,8 @@ public final class Formatos {
             case "CAPACIDAD" -> "Capacidad";
             case "RECURSO_FALTANTE" -> "Falta recurso";
             case "RECURSO_VENCIDO" -> "Lote vencido";
+            case "REPOSICION_PENDIENTE" -> "Reposición requerida";
+            case "RONDA_PENDIENTE" -> "Ronda pendiente";
             default -> codigo;
         };
     }

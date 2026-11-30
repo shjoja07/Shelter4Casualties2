@@ -341,6 +341,18 @@ public class AlbergueService {
         return (int) Math.floor(albergue.getAreaM2() / SphereConstantes.ESPACIO_VITAL_M2_PERSONA_MIN);
     }
 
+    /** Días estimados de agua restante al mínimo diario Sphere; sin ocupantes no hay consumo calculable. */
+    public double diasCoberturaAgua(double litrosDisponibles, int ocupantes) {
+        if (!Double.isFinite(litrosDisponibles) || litrosDisponibles < 0 || ocupantes < 0) {
+            throw new IllegalArgumentException("El stock de agua y la cantidad de ocupantes deben ser válidos.");
+        }
+        if (ocupantes == 0) {
+            return 0;
+        }
+        return litrosDisponibles
+                / (ocupantes * SphereConstantes.AGUA_LITROS_PERSONA_DIA_MIN);
+    }
+
     /**
      * RF-06: valida los mínimos Sphere que el sistema puede medir con sus datos: agua (L/persona/día)
      * y espacio vital (m²/persona). Devuelve una lista de alertas (vacía si cumple todo).
@@ -356,15 +368,21 @@ public class AlbergueService {
 
         // --- Agua ---
         if (ocupantes > 0) {
-            double litrosPorPersona = albergue.getCantidadTotal(TipoRecurso.AGUA) / ocupantes;
+            double litrosDisponibles = albergue.getCantidadTotal(TipoRecurso.AGUA);
+            double litrosPorPersona = litrosDisponibles / ocupantes;
+            double diasCobertura = diasCoberturaAgua(litrosDisponibles, ocupantes);
             if (litrosPorPersona < SphereConstantes.AGUA_LITROS_PERSONA_DIA_EMERGENCIA) {
                 alertas.add(new Alerta(NivelSemaforo.ROJO, "AGUA", String.format(Locale.US,
-                        "Agua: %.1f L/persona, por debajo incluso del mínimo de emergencia (%.1f L/persona/día).",
-                        litrosPorPersona, SphereConstantes.AGUA_LITROS_PERSONA_DIA_EMERGENCIA), TipoRecurso.AGUA));
+                        "Agua para %.2f días al mínimo Sphere: %.1f L/persona disponibles; "
+                                + "el umbral de emergencia es %.1f L/persona (medio día).",
+                        diasCobertura, litrosPorPersona,
+                        SphereConstantes.AGUA_LITROS_PERSONA_DIA_EMERGENCIA), TipoRecurso.AGUA));
             } else if (litrosPorPersona < SphereConstantes.AGUA_LITROS_PERSONA_DIA_MIN) {
                 alertas.add(new Alerta(NivelSemaforo.AMARILLO, "AGUA", String.format(Locale.US,
-                        "Agua: %.1f L/persona, bajo el mínimo Sphere (%.1f L/persona/día).",
-                        litrosPorPersona, SphereConstantes.AGUA_LITROS_PERSONA_DIA_MIN), TipoRecurso.AGUA));
+                        "Agua para %.2f días al mínimo Sphere: %.1f L/persona disponibles; "
+                                + "se necesitan %.1f L/persona por día.",
+                        diasCobertura, litrosPorPersona,
+                        SphereConstantes.AGUA_LITROS_PERSONA_DIA_MIN), TipoRecurso.AGUA));
             }
         }
 

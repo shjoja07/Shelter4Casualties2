@@ -347,6 +347,26 @@ public class PruebasShelter {
                     "la persona sin ración completa sigue pendiente");
             verificar(Math.abs(pan.getCantidadDisponible() - 0.5) < 1e-9, "queda 0.5 sin distribuir");
         });
+        prueba("el tablero puede detectar cuándo una ronda vencida necesita reposición", () -> {
+            AlbergueService s = servicioConDosAlbergues();
+            s.registrarIngreso("A2", general(30));
+            s.registrarIngreso("A2", general(31));
+            Albergue a2 = s.buscarPorId("A2").get();
+            Recurso pan = new Recurso(TipoRecurso.ALIMENTO, "Pan", "unidades", 2, null);
+            s.registrarRecurso("A2", pan);
+            AsignacionRecurso asig = new AsignacionRecurso(s);
+            asig.asignar(a2, pan, 1, 1, 1);
+
+            var hoy = asig.resumenRepartosPendientes(a2, LocalDate.now()).stream()
+                    .filter(r -> r.recurso().getNombre().equals("Pan")).findFirst().orElseThrow();
+            verificar(hoy.personasPendientes() == 1 && hoy.cantidadFaltante() == 0,
+                    "la ronda de hoy todavía tiene stock suficiente");
+            var manana = asig.resumenRepartosPendientes(a2, LocalDate.now().plusDays(1)).stream()
+                    .filter(r -> r.recurso().getNombre().equals("Pan")).findFirst().orElseThrow();
+            verificar(manana.personasPendientes() == 2, "ambas personas requieren una nueva ronda mañana");
+            verificar(manana.cantidadRequerida() == 2 && manana.stockDisponible() == 1
+                    && manana.cantidadFaltante() == 1, "el aviso informa el déficit exacto");
+        });
         prueba("la MEDICINA solo se reparte a quien la necesita", () -> {
             AlbergueService s = servicioConDosAlbergues();
             Damnificado sano = general(30);
@@ -450,6 +470,14 @@ public class PruebasShelter {
             verificar(tieneAlerta(s.validarMinimosSphere(w), "AGUA", NivelSemaforo.ROJO), "5 L/p ROJO");
             s.actualizarRecurso("W", a, 40, null);      // 20 L/persona
             verificar(s.validarMinimosSphere(w).stream().noneMatch(x -> x.codigo().equals("AGUA")), "20 L/p sin alerta");
+        });
+        prueba("la cobertura de agua muestra días calculados con el mínimo diario y la ocupación", () -> {
+            AlbergueService s = new AlbergueService();
+            verificar(Math.abs(s.diasCoberturaAgua(140, 1) - (140.0 / 15)) < 1e-9,
+                    "140 L para una persona equivalen a 9.33 días al mínimo");
+            verificar(Math.abs(s.diasCoberturaAgua(140, 2) - (140.0 / 30)) < 1e-9,
+                    "140 L para dos personas equivalen a 4.67 días al mínimo");
+            verificar(s.diasCoberturaAgua(140, 0) == 0, "sin ocupantes no se calcula consumo");
         });
         prueba("espacio: menos de 3.5 m²/persona = ROJO (hacinamiento)", () -> {
             AlbergueService s = new AlbergueService();

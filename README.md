@@ -88,9 +88,11 @@ el cambio se descarta y la pantalla vuelve a mostrar lo que hay en la base.
 - **Semáforo** = la gravedad más alta entre: ocupación (amarillo desde 70 %, rojo desde 90 %), agua
   (menos de 15 L/persona amarillo; menos de 7.5 rojo), espacio vital (menos de 3.5 m²/persona rojo),
   cualquier recurso crítico sin stock vigente (rojo, incluso si aún no hay ocupantes) y lotes vencidos
-  (amarillo). Cada albergue se crea con todos los tipos de recurso registrados en cero.
+  (amarillo). Cada albergue se crea con todos los tipos de recurso registrados en cero. En Agua, el tablero
+  separa litros totales, litros por ocupante y días estimados al mínimo de 15 L/persona/día.
 - **Reparto**: primero por nivel de prioridad y, a igual nivel, quien lleva más tiempo sin recibir ese recurso.
   La medicina solo se entrega a quien la necesita. Cada entrega registra sus días de cobertura y la fecha de
-  próxima entrega; una persona no vuelve a aparecer en la cola hasta que esa cobertura vence. El panel muestra
-  cuántas personas están pendientes y la próxima fecha de reparto. Al agua le corresponden 15 L por persona/día
-  como referencia.
+  próxima entrega; una persona no vuelve a aparecer en la cola hasta que esa cobertura vence. El stock se
+  descuenta al repartir. Cuando vence una ronda, el Tablero avisa cuántas personas la necesitan y compara la
+  ración sugerida de un día con el stock vigente; si falta, muestra cuánto reponer. El estado se actualiza al
+  cambiar de fecha aunque la aplicación siga abierta. Al agua le corresponden 15 L por persona/día como referencia.

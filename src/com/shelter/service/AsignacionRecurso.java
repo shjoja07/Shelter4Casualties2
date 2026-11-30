@@ -13,7 +13,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -62,7 +64,7 @@ public class AsignacionRecurso {
         List<Damnificado> priorizados = new ArrayList<>(albergue.getDamnificados());
         Map<String, LocalDateTime> ultimasEntregas = (recurso == null)
                 ? Collections.emptyMap()
-                : ultimasEntregas(albergue.getId(), recurso.getNombre());
+                : ultimasEntregas(albergue.getId(), recurso.getNombre(), recurso.getUnidad());
 
         // List.sort es ESTABLE: a igualdad total se conserva el orden de llegada al albergue.
         priorizados.sort(Comparator
@@ -72,10 +74,12 @@ public class AsignacionRecurso {
     }
 
     // Fecha de la última entrega por ID ordenado (el DNI queda solo como dato histórico).
-    private Map<String, LocalDateTime> ultimasEntregas(String idAlbergue, String nombreRecurso) {
+    private Map<String, LocalDateTime> ultimasEntregas(String idAlbergue, String nombreRecurso, String unidad) {
         Map<String, LocalDateTime> mapa = new HashMap<>();
         for (RegistroAsignacion r : historial) {
-            if (r.getIdAlbergue().equalsIgnoreCase(idAlbergue) && r.getRecurso().equalsIgnoreCase(nombreRecurso)) {
+            if (r.getIdAlbergue().equalsIgnoreCase(idAlbergue)
+                    && r.getRecurso().equalsIgnoreCase(nombreRecurso)
+                    && r.getUnidad().equalsIgnoreCase(unidad)) {
                 mapa.merge(r.getIdDamnificado(), r.getFechaHora(), (a, b) -> a.isAfter(b) ? a : b);
             }
         }
@@ -122,6 +126,14 @@ public class AsignacionRecurso {
 
     /** Una entrega que el reparto haría: a quién y cuánto. */
     public record EntregaPlanificada(Damnificado damnificado, double cantidad) {
+    }
+
+    /** Estado de una ronda vencida y del stock necesario para cubrirla. */
+    public record ResumenRepartoPendiente(Recurso recurso, int personasPendientes,
+                                          double stockDisponible, double cantidadRequerida) {
+        public double cantidadFaltante() {
+            return Math.max(0, cantidadRequerida - stockDisponible);
+        }
     }
 
     /**
@@ -192,6 +204,49 @@ public class AsignacionRecurso {
         return pendientes;
     }
 
+    /**
+     * Resume las rondas vencidas por producto y compara su ración sugerida de un día con el
+     * stock vigente. El stock se descuenta al entregar; esta consulta no modifica inventario.
+     */
+    public List<ResumenRepartoPendiente> resumenRepartosPendientes(Albergue albergue,
+                                                                    LocalDate fechaReferencia) {
+        if (albergue == null || fechaReferencia == null) {
+            throw new IllegalArgumentException("Debe indicar el albergue y la fecha de consulta.");
+        }
+        Map<String, List<Recurso>> lotesPorProducto = new LinkedHashMap<>();
+        for (Recurso recurso : albergue.getRecursos()) {
+            String clave = recurso.getTipo().name() + "|"
+                    + recurso.getNombre().trim().toLowerCase(Locale.ROOT) + "|"
+                    + recurso.getUnidad().trim().toLowerCase(Locale.ROOT);
+            lotesPorProducto.computeIfAbsent(clave, ignored -> new ArrayList<>()).add(recurso);
+        }
+
+        List<ResumenRepartoPendiente> resumenes = new ArrayList<>();
+        for (List<Recurso> lotes : lotesPorProducto.values()) {
+            Recurso producto = lotes.get(0);
+            boolean tieneStock = lotes.stream().anyMatch(lote -> !lote.estaVencido(fechaReferencia)
+                    && lote.getCantidadDisponible() > 0);
+            boolean tieneHistorial = historial.stream().anyMatch(registro ->
+                    registro.getIdAlbergue().equalsIgnoreCase(albergue.getId())
+                            && registro.getRecurso().equalsIgnoreCase(producto.getNombre())
+                            && registro.getUnidad().equalsIgnoreCase(producto.getUnidad()));
+            if (!tieneStock && !tieneHistorial) {
+                continue;
+            }
+            int pendientes = pendientesPorRepartir(albergue, producto, fechaReferencia).size();
+            if (pendientes == 0) {
+                continue;
+            }
+            double stock = lotes.stream()
+                    .filter(lote -> !lote.estaVencido(fechaReferencia))
+                    .mapToDouble(Recurso::getCantidadDisponible)
+                    .sum();
+            double requerido = pendientes * cantidadSugeridaPorPersona(producto);
+            resumenes.add(new ResumenRepartoPendiente(producto, pendientes, stock, requerido));
+        }
+        return resumenes;
+    }
+
     public LocalDate proximaFechaEntrega(Albergue albergue, Recurso recurso, LocalDate fechaReferencia) {
         List<Damnificado> pendientes = pendientesPorRepartir(albergue, recurso, fechaReferencia);
         if (!pendientes.isEmpty()) {
@@ -210,7 +265,8 @@ public class AsignacionRecurso {
         Map<String, RegistroAsignacion> ultimaEntrega = new HashMap<>();
         for (RegistroAsignacion r : historial) {
             if (r.getIdAlbergue().equalsIgnoreCase(albergue.getId())
-                    && r.getRecurso().equalsIgnoreCase(recurso.getNombre())) {
+                    && r.getRecurso().equalsIgnoreCase(recurso.getNombre())
+                    && r.getUnidad().equalsIgnoreCase(recurso.getUnidad())) {
                 ultimaEntrega.merge(r.getIdDamnificado(), r,
                         (a, b) -> a.getFechaHora().isAfter(b.getFechaHora()) ? a : b);
             }

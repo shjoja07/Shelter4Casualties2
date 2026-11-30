@@ -93,6 +93,14 @@ public class PanelTablero extends JPanel {
     private final ModeloLotes modeloLotes = new ModeloLotes();
 
     private boolean refrescando;
+    private LocalDate fechaActualizada = LocalDate.now();
+    private final javax.swing.Timer relojCobertura = new javax.swing.Timer(60_000, e -> {
+        LocalDate hoy = LocalDate.now();
+        if (!hoy.equals(fechaActualizada)) {
+            fechaActualizada = hoy;
+            refrescar();
+        }
+    });
 
     public PanelTablero(ShelterController controller, Contexto contexto) {
         super(new BorderLayout(16, 0));
@@ -101,6 +109,7 @@ public class PanelTablero extends JPanel {
         setOpaque(false);
         add(construirAlbergueElegido(), BorderLayout.WEST);
         add(construirCentro(), BorderLayout.CENTER);
+        relojCobertura.start();
     }
 
     // =========================================================
@@ -398,6 +407,24 @@ public class PanelTablero extends JPanel {
 
         NivelSemaforo nivel = a.getEstadoSemaforo();
         List<Alerta> alertas = new ArrayList<>(controller.alertas(a));
+        int alertasCondicion = alertas.size();
+        List<com.shelter.service.AsignacionRecurso.ResumenRepartoPendiente> rondas =
+                controller.resumenRepartosPendientes(a, LocalDate.now());
+        for (var ronda : rondas) {
+            boolean faltaStock = ronda.cantidadFaltante() > 1e-9;
+            String mensaje = "Ya corresponde otra ración de " + ronda.recurso().getNombre() + " para "
+                    + ronda.personasPendientes() + (ronda.personasPendientes() == 1 ? " persona" : " personas")
+                    + ". Para una ronda de un día se requieren "
+                    + Formatos.cantidad(ronda.cantidadRequerida(), ronda.recurso().getUnidad())
+                    + "; hay " + Formatos.cantidad(ronda.stockDisponible(), ronda.recurso().getUnidad())
+                    + " disponibles."
+                    + (faltaStock ? " Hace falta reponer "
+                    + Formatos.cantidad(ronda.cantidadFaltante(), ronda.recurso().getUnidad())
+                    + " para cubrir a todos." : " El inventario alcanza para repartir ahora.");
+            alertas.add(new Alerta(faltaStock ? NivelSemaforo.ROJO : NivelSemaforo.AMARILLO,
+                    faltaStock ? "REPOSICION_PENDIENTE" : "RONDA_PENDIENTE", mensaje,
+                    ronda.recurso().getTipo()));
+        }
         // Lo más grave primero: el encargado lee de arriba hacia abajo
         alertas.sort((x, y) -> y.gravedad().compareTo(x.gravedad()));
 
@@ -405,8 +432,12 @@ public class PanelTablero extends JPanel {
         lblNombre.setText(a.getNombre());
         lblUbicacion.setText(a.getId() + " · " + a.getDistrito() + " · " + a.getTipoInfraestructura());
         lblEstado.setForeground(Tema.mezclar(Tema.color(nivel), Color.WHITE, 0.15));
-        lblEstado.setText("Estado " + nivel.getEtiqueta().toLowerCase() + " · "
-                + (alertas.isEmpty() ? "sin alertas" : alertas.size() + (alertas.size() == 1 ? " alerta" : " alertas")));
+        String estadoTexto = alertasCondicion == 0 ? "sin alertas de condiciones"
+                : alertasCondicion + (alertasCondicion == 1 ? " alerta" : " alertas");
+        if (!rondas.isEmpty()) {
+            estadoTexto += " · " + rondas.size() + (rondas.size() == 1 ? " ronda pendiente" : " rondas pendientes");
+        }
+        lblEstado.setText("Estado " + nivel.getEtiqueta().toLowerCase() + " · " + estadoTexto);
         barraOcupacion.setPorcentaje(a.getPorcentajeOcupacion(), null);
         lblOcupacion.setText(a.getOcupacionActual() + " de " + a.getCapacidadMaxima() + " personas · "
                 + a.getCuposDisponibles() + (a.getCuposDisponibles() == 1 ? " cupo libre" : " cupos libres"));
@@ -435,6 +466,10 @@ public class PanelTablero extends JPanel {
             case "AGUA", "RECURSO_FALTANTE" -> new FilaAlerta(alerta,
                     "Registrar " + Tema.paleta(alerta.recurso()).nombre().toLowerCase(),
                     () -> contexto.registrarLote(alerta.recurso()));
+            case "REPOSICION_PENDIENTE" -> new FilaAlerta(alerta, "Registrar reposición",
+                    () -> contexto.registrarLote(alerta.recurso()));
+            case "RONDA_PENDIENTE" -> new FilaAlerta(alerta, "Abrir reparto",
+                    () -> contexto.ir(Contexto.Seccion.RECURSOS));
             case "RECURSO_VENCIDO" -> new FilaAlerta(alerta, "Revisar inventario",
                     () -> contexto.ir(Contexto.Seccion.RECURSOS));
             default -> new FilaAlerta(alerta, null, null); // CAPACIDAD: es un dato del albergue, no una tarea
@@ -464,7 +499,9 @@ public class PanelTablero extends JPanel {
             boolean alerta = tipo.esCritico() && ocupantes > 0 && total <= 0;
             if (tipo == TipoRecurso.AGUA && ocupantes > 0) {
                 double porPersona = total / ocupantes;
-                detalle = Formatos.numero(porPersona) + " L por persona";
+                double dias = controller.diasCoberturaAgua(total, ocupantes);
+                detalle = Formatos.numero(porPersona) + " L/persona · "
+                        + Formatos.numero(dias) + " días al mínimo";
                 alerta = porPersona < com.shelter.config.SphereConstantes.AGUA_LITROS_PERSONA_DIA_MIN;
             } else if (alerta) {
                 detalle = "Falta (crítico)";

@@ -279,6 +279,15 @@ public class ShelterController {
         return asignacion.proximaFechaEntrega(albergue, recurso, fecha);
     }
 
+    public List<AsignacionRecurso.ResumenRepartoPendiente> resumenRepartosPendientes(
+            Albergue albergue, LocalDate fecha) {
+        return asignacion.resumenRepartosPendientes(albergue, fecha);
+    }
+
+    public double diasCoberturaAgua(double litrosDisponibles, int ocupantes) {
+        return albergueService.diasCoberturaAgua(litrosDisponibles, ocupantes);
+    }
+
     public boolean puedeDeshacerReparto() {
         return asignacion.puedeDeshacerUltimoReparto();
     }

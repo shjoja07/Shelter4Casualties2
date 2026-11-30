@@ -27,6 +27,8 @@ import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableCellRenderer;
 import java.awt.BorderLayout;
@@ -265,6 +267,28 @@ public class PanelRecursos extends JPanel {
                 actualizarCola();
             }
         });
+        txtDiasCobertura.getDocument().addDocumentListener(new DocumentListener() {
+            private void cambio() {
+                Recurso recurso = (Recurso) cmbRecurso.getSelectedItem();
+                if (recurso != null) {
+                    actualizarSugerenciaPorCobertura(recurso);
+                }
+                actualizarCola();
+            }
+
+            @Override public void insertUpdate(DocumentEvent e) { cambio(); }
+            @Override public void removeUpdate(DocumentEvent e) { cambio(); }
+            @Override public void changedUpdate(DocumentEvent e) { cambio(); }
+        });
+        txtPorPersona.getDocument().addDocumentListener(new DocumentListener() {
+            private void cambio() {
+                actualizarCola();
+            }
+
+            @Override public void insertUpdate(DocumentEvent e) { cambio(); }
+            @Override public void removeUpdate(DocumentEvent e) { cambio(); }
+            @Override public void changedUpdate(DocumentEvent e) { cambio(); }
+        });
         txtTotal.addActionListener(e -> repartir());
         txtPorPersona.addActionListener(e -> repartir());
 
@@ -272,10 +296,11 @@ public class PanelRecursos extends JPanel {
                 .fila("Albergue", cmbAlbergueReparto)
                 .fila("Recurso", cmbRecurso)
                 .fila("Cantidad total a repartir", txtTotal)
-                .fila("Cantidad por persona", txtPorPersona)
+                .fila("Cantidad por persona / ronda", txtPorPersona)
                 .fila("Días de cobertura", txtDiasCobertura)
-                .completa(Formularios.nota("Al vencer la cobertura, la persona vuelve a aparecer como pendiente. "
-                        + "Agua: 15 L/persona/día como referencia Sphere. La medicina solo se entrega a quien la necesita."));
+                .completa(Formularios.nota("Al repartir, el stock se descuenta inmediatamente. Al vencer la cobertura, "
+                        + "el Tablero avisa qué ronda toca y si falta reponer. Agua: 15 L/persona/día como referencia Sphere. "
+                        + "La medicina solo se entrega a quien la necesita."));
         lblCobertura.setForeground(Tema.TEXTO_SUAVE);
         form.completa(lblCobertura);
 
@@ -358,13 +383,39 @@ public class PanelRecursos extends JPanel {
         Albergue a = (Albergue) cmbAlbergueReparto.getSelectedItem();
         Recurso recurso = (Recurso) cmbRecurso.getSelectedItem();
         if (a != null && recurso != null) {
-            int pendientes = controller.pendientesPorRepartir(a, recurso, LocalDate.now()).size();
+            List<Damnificado> listaPendientes =
+                    controller.pendientesPorRepartir(a, recurso, LocalDate.now());
+            int pendientes = listaPendientes.size();
             LocalDate proxima = controller.proximaFechaEntrega(a, recurso, LocalDate.now());
-            lblCobertura.setText(pendientes + " de " + a.getOcupacionActual()
-                    + " personas pendientes hoy para " + recurso.getNombre()
-                    + (proxima == null ? "."
-                    : "; próxima ronda: " + proxima
-                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + "."));
+            if (pendientes > 0) {
+                Double porPersona = cantidadPorPersonaActual();
+                if (porPersona == null) {
+                    lblCobertura.setForeground(Tema.ROJO);
+                    lblCobertura.setText("RONDA VENCIDA: " + pendientes
+                            + (pendientes == 1 ? " persona requiere" : " personas requieren")
+                            + " reparto. Corrige «Cantidad por persona» para calcular si hace falta reponer.");
+                } else {
+                    double requerida = pendientes * porPersona;
+                    double stock = stockVigenteProducto(a, recurso);
+                    double falta = Math.max(0, requerida - stock);
+                    lblCobertura.setForeground(falta > 1e-9 ? Tema.ROJO : Tema.TEXTO);
+                    lblCobertura.setText("RONDA VENCIDA: " + pendientes + (pendientes == 1
+                            ? " persona requiere " : " personas requieren ") + "reparto de "
+                            + recurso.getNombre() + ". Stock vigente de este producto: "
+                            + Formatos.cantidad(stock, recurso.getUnidad()) + "; para cubrir a todos se requieren "
+                            + Formatos.cantidad(requerida, recurso.getUnidad())
+                            + (falta > 1e-9 ? "; reponer " + Formatos.cantidad(falta, recurso.getUnidad()) + "."
+                            : "; alcanza para repartir ahora."));
+                }
+            } else {
+                lblCobertura.setForeground(Tema.TEXTO_SUAVE);
+                lblCobertura.setText("No hay rondas vencidas para " + recurso.getNombre()
+                        + (proxima == null ? "."
+                        : "; próxima ronda: " + proxima
+                        .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ".")
+                        + " Stock vigente del producto: "
+                        + Formatos.cantidad(stockVigenteProducto(a, recurso), recurso.getUnidad()) + ".");
+            }
         } else {
             lblCobertura.setText("");
         }
@@ -373,6 +424,16 @@ public class PanelRecursos extends JPanel {
                 controller.pendientesPorRepartir(a, recurso, LocalDate.now()).forEach(modeloCola::addElement);
             }
         }
+    }
+
+    private double stockVigenteProducto(Albergue albergue, Recurso producto) {
+        return albergue.getRecursos().stream()
+                .filter(lote -> lote.getTipo() == producto.getTipo()
+                        && lote.getNombre().equalsIgnoreCase(producto.getNombre())
+                        && lote.getUnidad().equalsIgnoreCase(producto.getUnidad())
+                        && !lote.estaVencido(LocalDate.now()))
+                .mapToDouble(Recurso::getCantidadDisponible)
+                .sum();
     }
 
     /** Primero el resumen exacto, después la confirmación, y solo entonces se descuenta el stock. */
@@ -463,6 +524,18 @@ public class PanelRecursos extends JPanel {
             txtPorPersona.setText(nuevaSugerencia);
         }
         ultimaSugerencia = nuevaSugerencia;
+    }
+
+    private Double cantidadPorPersonaActual() {
+        try {
+            double cantidad = Double.parseDouble(txtPorPersona.getText().trim().replace(',', '.'));
+            if (Double.isFinite(cantidad) && cantidad > 0) {
+                return cantidad;
+            }
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+        return null;
     }
 
     private void deshacerReparto() {
